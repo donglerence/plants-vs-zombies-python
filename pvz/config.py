@@ -110,27 +110,27 @@ PLANT_ORDER = ("sunflower", "peashooter", "wallnut", "snowpea", "repeater", "che
 
 PLANTS: dict[str, PlantSpec] = {
     "sunflower": PlantSpec(
-        "sunflower", "向日葵", "Sunflower", "定期生产阳光", "Produces sun over time",
+        "sunflower", "太阳大肥鱼", "Sunny Fat Fish", "头顶太阳，定时吐出阳光", "Balances the sun and drops sun over time",
         cost=50, cooldown=7.0, hp=300, sun_interval=10.0, sun_amount=25,
     ),
     "peashooter": PlantSpec(
-        "peashooter", "豌豆射手", "Peashooter", "向本行发射豌豆", "Shoots peas along its lane",
+        "peashooter", "泡泡大肥鱼", "Bubble Fat Fish", "鼓起腮帮喷射泡泡", "Spits bubbles along its lane",
         cost=100, cooldown=7.0, hp=300, fire_interval=1.4, damage=20,
     ),
     "wallnut": PlantSpec(
-        "wallnut", "坚果墙", "Wall-nut", "阻挡僵尸的坚实护盾", "A tough wall that blocks zombies",
+        "wallnut", "鼓鼓大肥鱼", "Puffy Fat Fish", "把自己吹成圆球挡住僵尸", "Puffs up into a bouncy shield",
         cost=50, cooldown=20.0, hp=4000,
     ),
     "snowpea": PlantSpec(
-        "snowpea", "寒冰射手", "Snow Pea", "豌豆附带减速效果", "Peas slow zombies down",
+        "snowpea", "冰霜大肥鱼", "Frost Fat Fish", "吐出冰泡泡，冻慢僵尸", "Icy bubbles slow zombies down",
         cost=175, cooldown=8.0, hp=300, fire_interval=1.5, damage=20,
     ),
     "repeater": PlantSpec(
-        "repeater", "双发射手", "Repeater", "一次发射两颗豌豆", "Fires two peas per volley",
+        "repeater", "双泡大肥鱼", "Twin Bubble Fish", "左右开弓，一次两颗泡泡", "Fires two bubbles per volley",
         cost=200, cooldown=8.0, hp=300, fire_interval=1.5, damage=20, burst=2,
     ),
     "cherrybomb": PlantSpec(
-        "cherrybomb", "樱桃炸弹", "Cherry Bomb", "炸毁周围的所有僵尸", "Blows up nearby zombies",
+        "cherrybomb", "河豚大肥鱼", "Puffer Bomb Fish", "气成河豚，炸飞周围僵尸", "Inflates and blows up nearby zombies",
         cost=150, cooldown=35.0, hp=300,
     ),
 }
@@ -158,17 +158,17 @@ ZOMBIES: dict[str, ZombieSpec] = {
 # ---------------- 文案 ----------------
 # 中文 / English，若系统缺少中文字体会自动使用英文
 TEXTS: dict[str, tuple[str, str]] = {
-    "title": ("植物大战僵尸", "PLANTS vs ZOMBIES"),
-    "subtitle": ("Python · pygame 版", "Python · pygame edition"),
+    "title": ("大肥鱼大战僵尸", "FAT FISH vs ZOMBIES"),
+    "subtitle": ("DeepSeek 大肥鱼 · Python 版", "DeepSeek fat fish · Python · pygame"),
     "start": ("开始游戏", "START GAME"),
     "menu_hint": ("守住草坪，别让僵尸走进房子！", "Defend the lawn. Don't let them in!"),
-    "ctrl1": ("点击阳光收集 · 点击卡片选植物 · 点击草坪种下", "Click sun to collect · pick a seed · click a tile"),
+    "ctrl1": ("点击阳光收集 · 点击卡片选大肥鱼 · 点击草坪种下", "Click sun to collect · pick a fish · click a tile"),
     "ctrl2": ("空格 暂停    M 静音    R 重开    Esc 取消选择", "SPACE pause    M mute    R restart    ESC cancel"),
     "paused": ("游戏暂停", "PAUSED"),
     "resume": ("按 空格 继续", "Press SPACE to resume"),
     "victory": ("胜利！", "VICTORY!"),
     "victory_sub": ("你守住了房子，僵尸们被击退了！", "You defended the house. The zombies are gone!"),
-    "defeat": ("僵尸吃掉了你的脑子！", "THE ZOMBIES ATE YOUR BRAINS!"),
+    "defeat": ("僵尸吃掉了你的大肥鱼！", "THE ZOMBIES ATE YOUR FAT FISH!"),
     "defeat_sub": ("别灰心，再试一次吧。", "Don't give up. Try again."),
     "restart": ("重新开始", "PLAY AGAIN"),
     "wave": ("第 {n} 波 / 共 {total} 波", "Wave {n} / {total}"),
@@ -176,12 +176,12 @@ TEXTS: dict[str, tuple[str, str]] = {
     "final_wave": ("最后一波！全力防守！", "Final wave! Hold the line!"),
     "prep": ("准备防守！", "Get ready!"),
     "shovel": ("铲子", "Shovel"),
-    "shovel_desc": ("移除一株植物", "Remove one plant"),
+    "shovel_desc": ("移除一只大肥鱼", "Remove one fat fish"),
     "score": ("得分 {n}", "Score {n}"),
     "sun": ("阳光", "SUN"),
     "hint_sun": ("阳光不足", "Not enough sun"),
     "hint_cd": ("冷却中", "Cooling down"),
-    "hint_occupied": ("这里已经有植物了", "Tile is occupied"),
+    "hint_occupied": ("这里已经有大肥鱼了", "Tile is occupied"),
 }
 
 

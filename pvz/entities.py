@@ -1,4 +1,4 @@
-"""游戏中的实体：阳光、粒子、植物、豌豆、僵尸与割草机。"""
+"""游戏中的实体：阳光、粒子、大肥鱼、泡泡、僵尸与割草机。"""
 
 from __future__ import annotations
 
@@ -144,7 +144,7 @@ class Plant:
             self.on_death()
 
     def on_death(self):
-        self.game.burst(self.cx, self.cy, 10, (104, 176, 62), spread=90)
+        self.game.burst(self.cx, self.cy, 10, (126, 158, 255), spread=90)
 
     def draw(self, surf):
         assets.draw_plant(surf, self.kind, self.cx, self.cy, self.t, self.hp / self.max_hp, self.flash)
@@ -212,7 +212,7 @@ class Shooter(Plant):
             self.game.particles.append(Particle(
                 self.cx + 32, self.cy - 16,
                 random.uniform(30, 90), random.uniform(-40, 40),
-                0.18, (210, 250, 160) if not snow else (210, 240, 255), 2.0,
+                0.18, (176, 200, 255) if not snow else (210, 240, 255), 2.0,
             ))
 
 
@@ -259,7 +259,7 @@ PLANT_CLASSES = {
 }
 
 
-# ---------------- 豌豆 ----------------
+# ---------------- 泡泡（发射物） ----------------
 class Pea:
     def __init__(self, game, x, y, row, damage, snow=False):
         self.game = game
@@ -283,14 +283,14 @@ class Pea:
         if target is not None:
             target.take_damage(self.damage, slow=self.snow)
             self.game.audio.play("hit", 0.35)
-            color = (190, 235, 255) if self.snow else (150, 214, 110)
+            color = (190, 235, 255) if self.snow else (170, 198, 255)
             self.game.burst(self.x + 6, self.y, 5, color, spread=70, size=2.5)
             self.dead = True
         elif self.x > C.SCREEN_W + 30:
             self.dead = True
 
     def draw(self, surf):
-        assets.draw_pea(surf, self.x, self.y, self.t, self.snow)
+        assets.draw_bubble(surf, self.x, self.y, self.t, self.snow)
 
 
 # ---------------- 僵尸 ----------------

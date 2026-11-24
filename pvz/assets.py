@@ -1,4 +1,4 @@
-"""程序化绘制：字体、植物、僵尸、阳光、割草机与草坪背景。
+"""程序化绘制：字体、大肥鱼、僵尸、阳光、割草机与草坪背景。
 
 游戏不依赖任何外部美术资源，所有图形都由 pygame 图元实时绘制。
 """
@@ -147,171 +147,303 @@ def draw_sun_icon(surf, cx, cy, t=0.0, radius=22.0, scale=1.0):
     pygame.draw.circle(surf, (226, 168, 32), (int(cx), int(cy)), int(r), 2)
 
 
-def draw_pea(surf, x, y, t=0.0, snow=False):
+def draw_bubble(surf, x, y, t=0.0, snow=False):
+    """发射物：普通泡泡或冰霜泡泡（绘制在豌豆实体的位置上）。"""
     if snow:
-        body, light, edge = (176, 228, 246), (226, 246, 255), (110, 176, 208)
+        edge, fill, shine = (110, 188, 232), (208, 242, 255), (252, 254, 255)
     else:
-        body, light, edge = (120, 202, 74), (176, 232, 128), (72, 146, 46)
-    pygame.draw.circle(surf, edge, (int(x), int(y)), 9)
-    pygame.draw.circle(surf, body, (int(x), int(y)), 8)
-    pygame.draw.circle(surf, light, (int(x - 2), int(y - 2)), 3)
+        edge, fill, shine = (77, 107, 254), (176, 200, 255), (246, 250, 255)
+    r = 8
+    pygame.draw.circle(surf, fill, (int(x), int(y)), r)
+    pygame.draw.circle(surf, edge, (int(x), int(y)), r, 2)
+    pygame.draw.circle(surf, shine, (int(x - 2), int(y - 2)), 3)
+    for i in range(2):
+        a = t * 5.0 + i * math.pi
+        pygame.draw.circle(surf, fill,
+                           (int(x - 9 + math.cos(a) * 2), int(y + 2 + math.sin(a) * 3)), 2 if i == 0 else 1)
     if snow:
-        for i in range(3):
-            a = t * 4 + i * math.pi / 3
-            pygame.draw.circle(
-                surf, (250, 253, 255),
-                (int(x + math.cos(a) * 5), int(y + math.sin(a) * 5)), 1,
-            )
+        pygame.draw.line(surf, shine, (int(x), int(y) - 4), (int(x), int(y) + 4), 1)
+        pygame.draw.line(surf, shine, (int(x) - 4, int(y)), (int(x) + 4, int(y)), 1)
 
 
-# ---------------- 植物 ----------------
+# ---------------- 植物：DeepSeek 大肥鱼 ----------------
+# 六种植物共用同一只蓝色大肥鱼的角色设定，通过不同姿势区分功能。
+FISH_BLUE = (77, 107, 254)
+FISH_BLUE_DARK = (44, 62, 178)
+FISH_BLUE_LIGHT = (132, 156, 255)
+FISH_BELLY = (238, 245, 255)
+FISH_ICE = (180, 238, 255)
+FISH_ICE_DARK = (92, 168, 212)
+FISH_ICE_LIGHT = (232, 250, 255)
+FISH_ICE_BELLY = (244, 251, 255)
+FISH_RED = (236, 92, 82)
+FISH_RED_DARK = (168, 46, 54)
+FISH_RED_LIGHT = (255, 150, 128)
+FISH_RED_BELLY = (255, 216, 200)
+INK = (28, 36, 66)
+BLUSH = (255, 164, 176)
+
+
 def draw_plant(surf, kind: str, cx: float, cy: float, t: float = 0.0,
                hp_ratio: float = 1.0, flash: float = 0.0, shadow: bool = True):
     if shadow:
-        _shadow(surf, cx, cy + 44, 27, 7)
+        _shadow(surf, cx, cy + 44, 29, 7)
     if kind == "sunflower":
-        _draw_sunflower(surf, cx, cy, t, flash)
+        _draw_sunfish(surf, cx, cy, t, flash)
     elif kind == "peashooter":
-        _draw_shooter(surf, cx, cy, t, None, flash)
+        _draw_bubblefish(surf, cx, cy, t, flash)
     elif kind == "snowpea":
-        _draw_shooter(surf, cx, cy, t, None, flash, snow=True)
+        _draw_bubblefish(surf, cx, cy, t, flash, snow=True)
     elif kind == "repeater":
-        _draw_shooter(surf, cx, cy, t, (92, 176, 64), flash, snouts=2)
+        _draw_bubblefish(surf, cx, cy, t, flash, double=True)
     elif kind == "wallnut":
-        _draw_wallnut(surf, cx, cy, t, hp_ratio, flash)
+        _draw_puffyfish(surf, cx, cy, t, hp_ratio, flash)
     elif kind == "cherrybomb":
-        _draw_cherry(surf, cx, cy, t, flash)
+        _draw_pufferbomb(surf, cx, cy, t, flash)
 
 
-def _draw_sunflower(surf, cx, cy, t, flash):
-    stem = _with_flash((84, 152, 52), flash)
-    head_dx = math.sin(t * 1.6) * 2.0
-
-    pygame.draw.line(surf, stem, (cx, cy + 42), (cx + head_dx * 0.4, cy + 2), 8)
-    _leaf(surf, cx, cy + 34, math.pi * 0.88, 30, 15, _with_flash((104, 176, 60), flash), (70, 132, 42))
-    _leaf(surf, cx, cy + 34, math.pi * 0.12, 30, 15, _with_flash((104, 176, 60), flash), (70, 132, 42))
-
-    hx, hy = cx + head_dx, cy - 10
-    petal = _with_flash((250, 200, 62), flash)
-    petal_edge = _with_flash((212, 148, 28), flash)
-    spin = math.sin(t * 0.8) * 0.08
-    for i in range(12):
-        a = spin + i * math.pi / 6
-        px = hx + math.cos(a) * 20
-        py = hy + math.sin(a) * 20
-        pts = _ellipse_points(px, py, 13, 7.5, a)
-        pygame.draw.polygon(surf, petal, pts)
-        pygame.draw.polygon(surf, petal_edge, pts, 2)
-
-    pygame.draw.circle(surf, _with_flash((150, 95, 40), flash), (int(hx), int(hy)), 16)
-    pygame.draw.circle(surf, _with_flash((172, 116, 56), flash), (int(hx), int(hy)), 12)
-    for i in range(5):
-        a = i * 1.257 + t * 0.2
-        pygame.draw.circle(surf, (134, 84, 34), (int(hx + math.cos(a) * 7), int(hy + math.sin(a) * 7)), 1)
-    # 表情
-    pygame.draw.circle(surf, (44, 30, 18), (int(hx - 5), int(hy - 2)), 2)
-    pygame.draw.circle(surf, (44, 30, 18), (int(hx + 5), int(hy - 2)), 2)
-    pygame.draw.arc(surf, (44, 30, 18), (hx - 6, hy + 1, 12, 9), math.pi * 1.05, math.pi * 1.95, 2)
+def draw_fish_icon(surf, cx, cy, r: float = 10.0) -> None:
+    """窗口图标用的简化鱼头。"""
+    tail = [(cx - r * 0.7, cy), (cx - r * 1.45, cy - r * 0.7), (cx - r * 1.45, cy + r * 0.7)]
+    pygame.draw.polygon(surf, FISH_BLUE_DARK, tail)
+    pygame.draw.circle(surf, FISH_BLUE_DARK, (int(cx), int(cy)), int(r))
+    pygame.draw.circle(surf, FISH_BLUE, (int(cx), int(cy)), int(r - 2))
+    pygame.draw.circle(surf, FISH_BELLY, (int(cx + r * 0.18), int(cy + r * 0.38)), int(r * 0.5))
+    pygame.draw.circle(surf, C.WHITE, (int(cx + r * 0.3), int(cy - r * 0.25)), max(2, int(r * 0.28)))
+    pygame.draw.circle(surf, INK, (int(cx + r * 0.36), int(cy - r * 0.25)), max(1, int(r * 0.15)))
 
 
-def _draw_shooter(surf, cx, cy, t, body, flash, snow=False, snouts=1):
+def _rot(pts, cx, cy, angle):
+    if not angle:
+        return pts
+    ca, sa = math.cos(angle), math.sin(angle)
+    out = []
+    for x, y in pts:
+        dx, dy = x - cx, y - cy
+        out.append((cx + dx * ca - dy * sa, cy + dx * sa + dy * ca))
+    return out
+
+
+def _fish_tail(surf, x, y, t, color, dark, size=1.0, angle=0.0, phase=0.0):
+    wobble = math.sin(t * 4.0 + phase) * 5.0 * size
+    outer = [
+        (x, y),
+        (x - 20 * size, y - 15 * size + wobble),
+        (x - 12 * size, y),
+        (x - 20 * size, y + 15 * size + wobble),
+    ]
+    inner = [
+        (x, y),
+        (x - 15 * size, y - 10 * size + wobble),
+        (x - 9 * size, y),
+        (x - 15 * size, y + 10 * size + wobble),
+    ]
+    pygame.draw.polygon(surf, dark, _rot(outer, x, y, angle))
+    pygame.draw.polygon(surf, color, _rot(inner, x, y, angle))
+
+
+def _fish_fin(surf, x, y, angle, length, width, color, dark):
+    nx, ny = -math.sin(angle), math.cos(angle)
+    tip = (x + math.cos(angle) * length, y + math.sin(angle) * length)
+    outer = [(x + nx * width, y + ny * width), tip, (x - nx * width, y - ny * width)]
+    inner = [
+        (x + nx * width * 0.55, y + ny * width * 0.55),
+        (x + math.cos(angle) * length * 0.85, y + math.sin(angle) * length * 0.85),
+        (x - nx * width * 0.55, y - ny * width * 0.55),
+    ]
+    pygame.draw.polygon(surf, dark, outer)
+    pygame.draw.polygon(surf, color, inner)
+
+
+def _fish_body(surf, cx, cy, rx, ry, body, belly, dark, light, flash, angle=0.0):
+    body = _with_flash(body, flash)
+    belly = _with_flash(belly, flash)
+    dark = _with_flash(dark, flash)
+    light = _with_flash(light, flash)
+    pygame.draw.polygon(surf, dark, _ellipse_points(cx, cy, rx, ry, angle))
+    pygame.draw.polygon(surf, body, _ellipse_points(cx, cy, rx - 2, ry - 2, angle))
+    bx = cx - math.sin(angle) * ry * 0.20
+    by = cy + math.cos(angle) * ry * 0.34
+    pygame.draw.polygon(surf, belly, _ellipse_points(bx, by, rx * 0.70, ry * 0.55, angle))
+    pygame.draw.circle(surf, light, (int(cx - rx * 0.36), int(cy - ry * 0.42)), max(3, int(rx * 0.18)))
+    pygame.draw.circle(surf, C.WHITE,
+                       (int(cx - rx * 0.42), int(cy - ry * 0.50)), max(1, int(rx * 0.09)))
+
+
+def _fish_eye(surf, x, y, r=5.0, pupil=(1.5, 0.0), closed=False):
+    if closed:
+        pygame.draw.lines(surf, INK, False,
+                          [(x - r, y), (x - r * 0.4, y + r * 0.45),
+                           (x + r * 0.4, y + r * 0.45), (x + r, y)], 2)
+        return
+    pygame.draw.circle(surf, C.WHITE, (int(x), int(y)), int(r))
+    pygame.draw.circle(surf, INK, (int(x + pupil[0]), int(y + pupil[1])), max(2, int(r * 0.55)))
+    pygame.draw.circle(surf, C.WHITE,
+                       (int(x + pupil[0] - r * 0.2), int(y + pupil[1] - r * 0.25)),
+                       max(1, int(r * 0.2)))
+
+
+def _fish_smile(surf, x, y, w=12, depth=3.5):
+    pygame.draw.lines(surf, INK, False, [(x - w / 2, y), (x, y + depth), (x + w / 2, y)], 2)
+
+
+def _fish_mouth(surf, x, y, r, dark, flash):
+    pygame.draw.circle(surf, _with_flash(dark, flash), (int(x), int(y)), int(r))
+    pygame.draw.circle(surf, _with_flash((24, 30, 58), flash), (int(x), int(y)), max(2, int(r * 0.62)))
+
+
+def _bubble_ring(surf, x, y, r, edge, fill):
+    pygame.draw.circle(surf, fill, (int(x), int(y)), int(r))
+    pygame.draw.circle(surf, edge, (int(x), int(y)), int(r), 2)
+    pygame.draw.circle(surf, C.WHITE,
+                       (int(x - r * 0.35), int(y - r * 0.4)), max(1, int(r * 0.28)))
+
+
+def _draw_sunfish(surf, cx, cy, t, flash):
+    """向日葵姿势：立在尾巴上，头顶太阳。"""
+    body = _with_flash(FISH_BLUE, flash)
+    dark = _with_flash(FISH_BLUE_DARK, flash)
+    bob = math.sin(t * 1.7) * 1.6
+    by = cy + 6 + bob
+
+    _fish_tail(surf, cx, by + 25, t, body, dark, size=0.95, angle=-math.pi / 2)
+    _fish_fin(surf, cx - 22, by - 2, math.pi * 0.86, 13, 6, body, dark)
+    _fish_fin(surf, cx + 22, by - 2, math.pi * 0.14, 13, 6, body, dark)
+    _fish_body(surf, cx, by, 24, 29, FISH_BLUE, FISH_BELLY, FISH_BLUE_DARK,
+               FISH_BLUE_LIGHT, flash)
+
+    _fish_eye(surf, cx - 8, by - 8, 5, (-1.0, 0.5))
+    _fish_eye(surf, cx + 8, by - 8, 5, (-1.0, 0.5))
+    _fish_smile(surf, cx, by + 5, 12, 3)
+    for side in (-1, 1):
+        pygame.draw.circle(surf, _with_flash(BLUSH, flash),
+                           (int(cx + side * 14), int(by + 1)), 4)
+
+    sun_y = cy - 36 + bob * 0.4
+    draw_sun_icon(surf, cx, sun_y, t * 0.8, 12)
+    for i in range(3):
+        a = t * 1.4 + i * 2.1
+        sx = cx + math.cos(a) * 20
+        sy = by - 30 + math.sin(a) * 6
+        pygame.draw.circle(surf, (255, 236, 150), (int(sx), int(sy)), 2)
+
+
+def _draw_bubblefish(surf, cx, cy, t, flash, snow=False, double=False):
+    """射手姿势：横向悬浮，鼓起腮帮喷射泡泡。"""
     if snow:
-        body = (152, 216, 240)
-        dark = (100, 172, 206)
-        mouth = (58, 106, 142)
+        body, dark, light, belly = FISH_ICE, FISH_ICE_DARK, FISH_ICE_LIGHT, FISH_ICE_BELLY
     else:
-        body = body or (108, 190, 72)
-        dark = (72, 146, 46)
-        mouth = (40, 74, 30)
+        body, dark, light, belly = FISH_BLUE, FISH_BLUE_DARK, FISH_BLUE_LIGHT, FISH_BELLY
     body = _with_flash(body, flash)
     dark = _with_flash(dark, flash)
-    mouth = _with_flash(mouth, flash)
+    light = _with_flash(light, flash)
+    edge = FISH_ICE_DARK if snow else FISH_BLUE
+    fill = FISH_ICE_LIGHT if snow else (176, 200, 255)
 
-    head_dx = math.sin(t * 1.5) * 1.2
-    pygame.draw.line(surf, _with_flash((86, 158, 54), flash), (cx - 2, cy + 42), (cx - 2, cy + 2), 8)
-    _leaf(surf, cx - 2, cy + 34, math.pi * 0.9, 28, 14, _with_flash((100, 172, 58), flash), (70, 132, 42))
-    _leaf(surf, cx - 2, cy + 34, math.pi * 0.14, 28, 14, _with_flash((100, 172, 58), flash), (70, 132, 42))
+    bob = math.sin(t * (7.0 if snow else 1.9)) * (0.7 if snow else 1.3)
+    bx, by = cx - 3, cy + 5 + bob
 
-    hx, hy = cx - 3 + head_dx, cy - 8
-    r = 23 if snouts == 2 else 22
+    _fish_tail(surf, bx - 25, by + 2, t, body, dark, size=0.85)
+    _fish_fin(surf, bx - 6, by - 19, -math.pi / 2, 13, 6, body, dark)
+    _fish_fin(surf, bx - 2, by + 20, math.pi / 2 + 0.25, 10, 5, body, dark)
+    _fish_body(surf, bx, by, 27, 23, body, belly, dark, light, flash, angle=-0.07)
 
-    # 后方的炮口（双发）
-    if snouts == 2:
-        _snout(surf, hx + 10, hy - 12, body, dark, mouth)
+    _fish_eye(surf, bx + 8, by - 6, 5.5, (2.0, 0.0))
+    pygame.draw.line(surf, INK, (bx + 3, by - 14), (bx + 13, by - 12), 2)
 
-    pygame.draw.circle(surf, dark, (int(hx), int(hy)), r)
-    pygame.draw.circle(surf, body, (int(hx), int(hy)), r - 2)
-    pygame.draw.circle(surf, _with_flash((140, 214, 100), flash) if not snow else (196, 236, 250),
-                       (int(hx - 6), int(hy - 8)), r // 3, 0)
+    if double:
+        for my in (by - 1, by + 15):
+            _fish_mouth(surf, bx + 22, my, 6, dark, flash)
+            _bubble_ring(surf, bx + 30, my, 3.4 + math.sin(t * 6 + my) * 0.8, edge, fill)
+    else:
+        _fish_mouth(surf, bx + 22, by + 7, 7, dark, flash)
+        _bubble_ring(surf, bx + 31, by + 7, 5.0 + 1.2 * math.sin(t * 5), edge, fill)
 
-    _snout(surf, hx + 12, hy + (6 if snouts == 2 else 0), body, dark, mouth)
-
-    # 眼睛
-    ex, ey = hx + 3, hy - 7
-    pygame.draw.circle(surf, C.WHITE, (int(ex), int(ey)), 5)
-    pygame.draw.circle(surf, (36, 40, 32), (int(ex + 2), int(ey)), 2)
     if snow:
-        for i, (sx, sy) in enumerate(((-1, -18), (14, -20), (18, 2))):
-            pygame.draw.line(surf, (250, 253, 255), (hx + sx - 2, hy + sy), (hx + sx + 2, hy + sy), 1)
-            pygame.draw.line(surf, (250, 253, 255), (hx + sx, hy + sy - 2), (hx + sx, hy + sy + 2), 1)
+        for i, ox in enumerate((-6, 2, 10)):
+            h = 9 if i == 1 else 5
+            pygame.draw.polygon(surf, _with_flash((230, 250, 255), flash),
+                                [(bx + ox - 3, by - 21), (bx + ox, by - 21 - h), (bx + ox + 3, by - 21)])
+        for i in range(3):
+            a = t * 2 + i * 2.1
+            px = bx + 35 + math.cos(a) * 4
+            py = by + 7 + math.sin(a) * 8
+            pygame.draw.circle(surf, (238, 252, 255), (int(px), int(py)), 2)
+    else:
+        pygame.draw.circle(surf, (196, 216, 255),
+                           (int(bx - 4 + math.sin(t * 2) * 3), int(by - 28)), 2)
 
 
-def _snout(surf, x, y, body, dark, mouth):
-    pygame.draw.rect(surf, dark, (x, y - 10, 20, 20), border_radius=9)
-    pygame.draw.rect(surf, body, (x + 1, y - 8, 17, 16), border_radius=8)
-    pygame.draw.circle(surf, mouth, (int(x + 20), int(y)), 9)
-    pygame.draw.circle(surf, dark, (int(x + 20), int(y)), 9, 2)
+def _draw_puffyfish(surf, cx, cy, t, hp_ratio, flash):
+    """坚果墙姿势：把自己吹成圆球，鼓着腮帮挡在僵尸面前。"""
+    body = _with_flash(FISH_BLUE, flash)
+    dark = _with_flash(FISH_BLUE_DARK, flash)
+    light = _with_flash(FISH_BLUE_LIGHT, flash)
+    bob = math.sin(t * 1.5) * 1.0
+    bx, by = cx, cy + 7 + bob
 
+    _fish_tail(surf, bx - 31, by + 4, t, body, dark, size=0.7)
+    for side in (-1, 1):
+        _fish_fin(surf, bx + side * 26, by + 14, math.pi / 2 + side * 0.35,
+                  9, 5, body, dark)
+    _fish_body(surf, bx, by, 34, 32, FISH_BLUE, FISH_BELLY, FISH_BLUE_DARK,
+               FISH_BLUE_LIGHT, flash)
 
-def _draw_wallnut(surf, cx, cy, t, hp_ratio, flash):
-    body = _with_flash((182, 130, 78), flash)
-    light = _with_flash((212, 164, 106), flash)
-    dark = _with_flash((126, 84, 46), flash)
-    pts = _ellipse_points(cx, cy + 6, 31, 35)
-    pygame.draw.polygon(surf, dark, pts)
-    inner = _ellipse_points(cx, cy + 6, 28, 32)
-    pygame.draw.polygon(surf, body, inner)
-    hi = _ellipse_points(cx - 8, cy - 8, 14, 12, -0.4)
-    pygame.draw.polygon(surf, light, hi)
+    for side in (-1, 1):
+        pygame.draw.circle(surf, _with_flash((214, 228, 255), flash),
+                           (int(bx + side * 17), int(by + 12)), 9)
+        pygame.draw.circle(surf, _with_flash(BLUSH, flash),
+                           (int(bx + side * 17), int(by + 12)), 5)
 
-    # 表情
-    pygame.draw.circle(surf, (44, 30, 18), (int(cx - 10), int(cy + 2)), 3)
-    pygame.draw.circle(surf, (44, 30, 18), (int(cx + 10), int(cy + 2)), 3)
-    pygame.draw.arc(surf, (44, 30, 18), (cx - 9, cy + 4, 18, 13), math.pi * 1.1, math.pi * 1.9, 2)
+    _fish_eye(surf, bx - 9, by - 7, 6, (0, 1.2))
+    _fish_eye(surf, bx + 9, by - 7, 6, (0, 1.2))
+    pygame.draw.lines(surf, INK, False, [(bx - 6, by + 5), (bx, by + 2), (bx + 6, by + 5)], 2)
 
-    # 裂纹（避开脸部）
     if hp_ratio < 0.66:
-        pygame.draw.lines(surf, dark, False, [(cx - 27, cy - 20), (cx - 21, cy - 6), (cx - 26, cy + 8)], 2)
+        pygame.draw.lines(surf, dark, False,
+                          [(bx - 28, by - 17), (bx - 20, by - 4), (bx - 26, by + 9)], 2)
     if hp_ratio < 0.33:
-        pygame.draw.lines(surf, dark, False, [(cx + 20, cy - 24), (cx + 25, cy - 8), (cx + 18, cy + 8)], 2)
-        pygame.draw.lines(surf, dark, False, [(cx - 8, cy + 30), (cx - 1, cy + 20), (cx + 6, cy + 26)], 2)
+        pygame.draw.lines(surf, dark, False,
+                          [(bx + 22, by - 20), (bx + 27, by - 7), (bx + 20, by + 6)], 2)
+        pygame.draw.lines(surf, dark, False,
+                          [(bx - 6, by + 24), (bx + 2, by + 15), (bx + 9, by + 21)], 2)
+        pygame.draw.circle(surf, light, (int(bx - 24), int(by - 13)), 2)
 
 
-def _draw_cherry(surf, cx, cy, t, flash):
-    dark = _with_flash((150, 30, 34), flash)
-    red = _with_flash((214, 52, 52), flash)
-    light = _with_flash((244, 108, 96), flash)
-    stem = _with_flash((86, 150, 54), flash)
+def _draw_pufferbomb(surf, cx, cy, t, flash):
+    """樱桃炸弹姿势：气成河豚，引信滋滋作响。"""
+    body = _with_flash(FISH_RED, flash)
+    dark = _with_flash(FISH_RED_DARK, flash)
+    pulse = 1.0 + 0.05 * math.sin(t * 11.0)
+    bx, by = cx, cy + 7
 
-    pygame.draw.line(surf, stem, (cx - 13, cy + 2), (cx - 3, cy - 26), 4)
-    pygame.draw.line(surf, stem, (cx + 12, cy - 8), (cx - 3, cy - 26), 4)
-    _leaf(surf, cx - 3, cy - 26, math.pi * 1.5, 22, 11, stem, (62, 116, 40))
+    for i in range(12):
+        a = i * math.pi / 6 + t * 0.25
+        x0 = bx + math.cos(a) * 27 * pulse
+        y0 = by + math.sin(a) * 27 * pulse
+        x1 = bx + math.cos(a) * 37 * pulse
+        y1 = by + math.sin(a) * 37 * pulse
+        px, py = -math.sin(a) * 4, math.cos(a) * 4
+        pygame.draw.polygon(surf, _with_flash((255, 168, 84), flash),
+                            [(x0 + px, y0 + py), (x1, y1), (x0 - px, y0 - py)])
 
-    for (ox, oy, r) in ((-13, 10, 18), (12, 2, 17)):
-        pygame.draw.circle(surf, dark, (int(cx + ox), int(cy + oy)), r)
-        pygame.draw.circle(surf, red, (int(cx + ox), int(cy + oy - 1)), r - 2)
-        pygame.draw.circle(surf, light, (int(cx + ox - 5), int(cy + oy - 7)), 5)
+    _fish_tail(surf, bx - 26, by + 4, t, body, dark, size=0.7)
+    _fish_body(surf, bx, by, 29 * pulse, 29 * pulse, FISH_RED, FISH_RED_BELLY,
+               FISH_RED_DARK, FISH_RED_LIGHT, flash)
 
-    # 生气的眼睛
-    pygame.draw.line(surf, (60, 16, 16), (cx - 20, cy + 2), (cx - 8, cy + 6), 3)
-    pygame.draw.line(surf, (60, 16, 16), (cx + 18, cy - 8), (cx + 7, cy - 3), 3)
-    pygame.draw.circle(surf, (60, 16, 16), (int(cx - 13), int(cy + 7)), 2)
-    pygame.draw.circle(surf, (60, 16, 16), (int(cx + 13), int(cy - 1)), 2)
+    _fish_eye(surf, bx - 10, by - 6, 6, (1.2, 0.5))
+    _fish_eye(surf, bx + 10, by - 6, 6, (-1.2, 0.5))
+    pygame.draw.line(surf, INK, (bx - 18, by - 15), (bx - 4, by - 11), 2)
+    pygame.draw.line(surf, INK, (bx + 18, by - 15), (bx + 4, by - 11), 2)
+    pygame.draw.circle(surf, dark, (int(bx), int(by + 9)), 5)
+    pygame.draw.circle(surf, _with_flash((90, 20, 28), flash), (int(bx), int(by + 9)), 3)
 
-    # 引信火花
-    spark = 0.5 + 0.5 * math.sin(t * 12)
-    pygame.draw.circle(surf, (255, 226, 120), (int(cx - 3), int(cy - 30)), 4 + int(spark * 2))
-    pygame.draw.circle(surf, (255, 160, 60), (int(cx - 3), int(cy - 30)), 2)
+    pygame.draw.lines(surf, (120, 96, 76), False,
+                      [(bx + 2, by - 28), (bx + 9, by - 36), (bx + 5, by - 43)], 3)
+    spark = 0.5 + 0.5 * math.sin(t * 14)
+    pygame.draw.circle(surf, (255, 236, 140), (int(bx + 5), int(by - 45)), 4 + int(spark * 2))
+    pygame.draw.circle(surf, (255, 148, 56), (int(bx + 5), int(by - 45)), 2)
+    pygame.draw.circle(surf, (255, 120, 80), (int(bx), int(by)), int(34 * pulse), 1)
 
 
 # ---------------- 僵尸 ----------------
@@ -531,7 +663,7 @@ _previews: dict[tuple[str, float, bool], pygame.Surface] = {}
 
 
 def plant_sprite(kind: str, scale: float = 0.62, shadow: bool = True) -> pygame.Surface:
-    """返回缩放后的植物贴图，用于卡片与半透明预览。"""
+    """返回缩放后的大肥鱼贴图，用于卡片与半透明预览。"""
     key = (kind, scale, shadow)
     img = _previews.get(key)
     if img is None:

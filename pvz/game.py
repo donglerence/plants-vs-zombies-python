@@ -21,10 +21,10 @@ class Game:
         pygame.init()
         assets.init_fonts()
         self.screen = pygame.display.set_mode((C.SCREEN_W, C.SCREEN_H))
-        title = "植物大战僵尸 · Python 版" if assets.LANG == "zh" else "Plants vs Zombies · Python"
+        title = "大肥鱼大战僵尸 · Python 版" if assets.LANG == "zh" else "Fat Fish vs Zombies · Python"
         pygame.display.set_caption(title)
         icon = pygame.Surface((32, 32), pygame.SRCALPHA)
-        assets.draw_sun_icon(icon, 16, 16, 0, 12)
+        assets.draw_fish_icon(icon, 17, 16, 10)
         pygame.display.set_icon(icon)
 
         self.clock = pygame.time.Clock()
@@ -243,7 +243,7 @@ class Game:
         self.selected = None
         self.dragging = False
         self.audio.play("plant", 0.75)
-        self.burst(plant.cx, plant.cy + 34, 7, (146, 204, 96), spread=70, size=2.4)
+        self.burst(plant.cx, plant.cy + 34, 7, (140, 172, 255), spread=70, size=2.4)
         return True
 
     def use_shovel(self, col: int, row: int) -> None:
@@ -255,7 +255,7 @@ class Game:
         if plant in self.plants:
             self.plants.remove(plant)
         plant.dead = True
-        self.burst(plant.cx, plant.cy + 10, 10, (170, 140, 90), spread=90)
+        self.burst(plant.cx, plant.cy + 10, 10, (150, 180, 255), spread=90)
         self.audio.play("plant", 0.5)
         self.selected = None
 

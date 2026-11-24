@@ -201,8 +201,8 @@ def draw_menu(surf, game):
 
     assets.draw_plant(surf, "peashooter", 296, 492, t)
     assets.draw_plant(surf, "sunflower", 982, 330, t * 0.8)
-    assets.draw_plant(surf, "wallnut", 1056, 636, t * 0.5)
-    assets.draw_zombie(surf, 1020, 590, "cone", t, eating=False)
+    assets.draw_plant(surf, "wallnut", 1000, 652, t * 0.5)
+    assets.draw_zombie(surf, 1092, 566, "cone", t, eating=False)
     assets.draw_zombie(surf, 170, 596, "normal", t * 1.1)
     assets.draw_sun_icon(surf, 330, 580, t, 20)
 
