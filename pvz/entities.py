@@ -59,12 +59,15 @@ class Sun:
     """会掉落、可点击收集的小物件：阳光（kind="sun"）或鱼食（kind="food"）。"""
 
     def __init__(self, x, y, target_y, value=C.SUN_VALUE, falling=True, lifetime=C.SUN_LIFETIME,
-                 kind="sun"):
+                 kind="sun", hop=False):
         self.x, self.y = float(x), float(y)
         self.target_y = float(target_y)
         self.value = value
         self.kind = kind
-        self.state = "fall" if falling else "idle"
+        self.hop = hop
+        self.vx = random.uniform(-34.0, 34.0) if hop else 0.0
+        self.vy = -140.0 if hop else C.SUN_FALL_SPEED
+        self.state = "fall" if (falling or hop) else "idle"
         self.t = random.uniform(0.0, 6.0)
         self.life = lifetime
         self.radius = 22 if kind == "sun" else 17
@@ -75,10 +78,18 @@ class Sun:
     def update(self, dt):
         self.t += dt
         if self.state == "fall":
-            self.y += C.SUN_FALL_SPEED * dt
-            if self.y >= self.target_y:
-                self.y = self.target_y
-                self.state = "idle"
+            if self.hop:
+                self.x = max(C.BOARD_X + 20, min(C.BOARD_RIGHT - 20, self.x + self.vx * dt))
+                self.vy += 420.0 * dt
+                self.y += self.vy * dt
+                if self.vy > 0 and self.y >= self.target_y:
+                    self.y = self.target_y
+                    self.state = "idle"
+            else:
+                self.y += C.SUN_FALL_SPEED * dt
+                if self.y >= self.target_y:
+                    self.y = self.target_y
+                    self.state = "idle"
         elif self.state == "idle":
             self.life -= dt
             if self.life <= 0:
@@ -151,37 +162,42 @@ class Corpse:
 
 
 class FireWave:
-    """火爆大肥鱼喷出的火舌，沿整行向右席卷。"""
+    """火爆辣椒喷出的整行烈焰，从草坪最左端席卷到最右端，烧毁整行僵尸并融化寒冰减速。"""
 
-    SPEED = 1500.0
+    SPEED = 1700.0
 
     def __init__(self, game, row: int, x0: float):
         self.game = game
         self.row = row
-        self.x0 = x0
-        self.front = x0
+        self.origin = x0
+        self.left = x0
+        self.right = x0
         self.age = 0.0
         self.hit: set[int] = set()
         self.dead = False
 
     def update(self, dt):
         self.age += dt
-        if self.front < C.SCREEN_W + 80:
-            self.front += self.SPEED * dt
-            for z in self.game.zombies:
-                if z.row == self.row and not z.dead and id(z) not in self.hit and z.x <= self.front:
-                    self.hit.add(id(z))
-                    z.take_damage(C.FIRE_DAMAGE)
-                    self.game.burst(z.x, z.y - 10, 10, (255, 170, 60), spread=140, size=3.2)
+        if self.left > C.BOARD_X - 30:
+            self.left = max(C.BOARD_X - 30, self.left - self.SPEED * dt)
+        if self.right < C.SCREEN_W + 80:
+            self.right = min(C.SCREEN_W + 80, self.right + self.SPEED * dt)
+        for z in self.game.zombies:
+            if z.row == self.row and not z.dead and id(z) not in self.hit and self.left <= z.x <= self.right:
+                self.hit.add(id(z))
+                z.slow = 0.0  # 火焰融化寒冰减速
+                z.take_damage(C.FIRE_DAMAGE)
+                self.game.burst(z.x, z.y - 10, 10, (255, 170, 60), spread=140, size=3.2)
         if self.age > 1.3:
             self.dead = True
 
     def draw(self, surf):
         base_y = C.lane_center(self.row) + 38
-        x = self.x0
+        x = max(C.BOARD_X - 10, self.left)
+        end_x = min(self.right, C.SCREEN_W + 20)
         i = 0
-        while x < min(self.front, C.SCREEN_W + 20):
-            local = self.age - (x - self.x0) / self.SPEED
+        while x < end_x:
+            local = self.age - abs(x - self.origin) / self.SPEED
             if local >= 0:
                 fade = max(0.0, 1.0 - local / 0.95)
                 h = (34 + 22 * (0.5 + 0.5 * math.sin(self.age * 24 + i * 1.7))) * fade
@@ -261,10 +277,28 @@ class Plant:
             bar = pygame.Rect(self.cx - 20, self.cy + 47, 40, 4)
             pygame.draw.rect(surf, (52, 40, 26), bar, border_radius=2)
             fill = bar.copy()
-            fill.width = max(1, int(bar.width * self.hp / self.max_hp))
+            fill.width = max(1, int(bar.width * min(1.0, self.hp / self.max_hp)))
             ratio = self.hp / self.max_hp
             color = C.HP_GREEN if ratio > 0.5 else (C.GOLD if ratio > 0.25 else C.HP_RED)
             pygame.draw.rect(surf, color, fill, border_radius=2)
+        elif self.hp > self.max_hp:
+            # 能量豆强化后的超额护甲蓝绿条
+            bar = pygame.Rect(self.cx - 20, self.cy + 47, 40, 4)
+            pygame.draw.rect(surf, (32, 64, 54), bar, border_radius=2)
+            pygame.draw.rect(surf, (112, 246, 206), bar, border_radius=2)
+        # 地下土豆雷装填进度 / 大嘴花消化进度
+        if self.kind == "mine" and not self.armed:
+            bar = pygame.Rect(self.cx - 20, self.cy + 52, 40, 4)
+            pygame.draw.rect(surf, (54, 34, 18), bar, border_radius=2)
+            fill = bar.copy()
+            fill.width = max(1, int(bar.width * min(1.0, self.arm)))
+            pygame.draw.rect(surf, (255, 178, 66), fill, border_radius=2)
+        elif self.kind == "chomper" and self.chew > 0:
+            bar = pygame.Rect(self.cx - 20, self.cy + 52, 40, 4)
+            pygame.draw.rect(surf, (46, 20, 66), bar, border_radius=2)
+            fill = bar.copy()
+            fill.width = max(1, int(bar.width * (1.0 - min(1.0, self.chew / C.CHOMP_TIME))))
+            pygame.draw.rect(surf, (198, 126, 250), fill, border_radius=2)
 
 
 class Sunflower(Plant):
@@ -321,18 +355,21 @@ class Shooter(Plant):
     def has_target(self) -> bool:
         rows = self.lanes()
         for z in self.game.zombies:
-            if z.row in rows and not z.dead and z.x > self.cx - 16:
+            if z.row in rows and not z.dead and self.cx - 16 < z.x <= C.SCREEN_W - 8:
                 return True
         return False
 
     def _shoot(self):
         snow = self.kind == "snowpea"
         for row in self.lanes():
-            y = C.lane_center(row) - 16
-            self.game.peas.append(Pea(self.game, self.cx + 30, y, row, self.spec.damage, snow=snow))
+            target_y = C.lane_center(row) - 16
+            # 三线射手的上下两路豌豆从植物本体出发并平滑斜飞分轨入行
+            start_y = self.cy - 16 + (row - self.row) * 20 if self.kind == "threepeater" else target_y
+            self.game.peas.append(Pea(self.game, self.cx + 30, start_y, row, self.spec.damage,
+                                      snow=snow, target_y=target_y))
             for _ in range(3):
                 self.game.particles.append(Particle(
-                    self.cx + 32, y, random.uniform(30, 90), random.uniform(-40, 40),
+                    self.cx + 32, start_y, random.uniform(30, 90), random.uniform(-40, 40),
                     0.18, (148, 232, 86) if not snow else (196, 240, 255), 2.2,
                 ))
         self.game.audio.play("shoot", 0.5)
@@ -362,7 +399,8 @@ class WallNut(Plant):
 
     def feed(self):
         super().feed()
-        self.hp = self.max_hp
+        # 原版能量豆铁甲效果：回满并额外增加 50% 超额护甲
+        self.hp = self.max_hp * 1.5
         self.game.burst(self.cx, self.cy, 12, (150, 255, 170), spread=100)
 
 
@@ -380,7 +418,7 @@ class CherryBomb(Plant):
         self.fuse -= dt
         if self.fuse <= 0:
             self.dead = True
-            self.game.explode(self.cx, self.cy, C.CHERRY_RADIUS, C.CHERRY_DAMAGE)
+            self.game.explode(self.cx, self.cy, C.CHERRY_RADIUS, C.CHERRY_DAMAGE, row=self.row)
 
     def take_damage(self, amount: float):
         pass  # 引爆前不可被打断
@@ -424,8 +462,20 @@ class Mine(Plant):
         return 1.0 if self.armed else self.arm
 
     def feed(self):
+        was_armed = self.armed
         self.arm = 1.0
         self.armed = True
+        if was_armed:
+            # 原版能量豆效果：已破土的土豆雷在附近空格额外抛出 1 颗已破土的土豆雷
+            empties = [(c, r) for r in range(C.ROWS) for c in range(C.COLS)
+                       if self.game.grid[r][c] is None]
+            if empties:
+                c, r = random.choice(empties)
+                bonus = Mine(self.game, c, r)
+                bonus.arm, bonus.armed = 1.0, True
+                self.game.grid[r][c] = bonus
+                self.game.plants.append(bonus)
+                self.game.burst(bonus.cx, bonus.cy + 20, 12, (170, 120, 80), spread=90, size=3)
 
     def _detonate(self):
         if self.dead:
@@ -469,7 +519,20 @@ class Chomper(Plant):
 
     def feed(self):
         super().feed()
-        self.chew = min(self.chew, 0.2)
+        self.chew = 0.0
+        # 能量豆大招：瞬间吞噬前方 2.6 格内最多 3 只僵尸（巨人则造成重咬伤害）
+        victims = [z for z in self.game.zombies
+                   if z.row == self.row and not z.dead and not z.jumping
+                   and self.cx - 10 <= z.x <= self.cx + C.CELL_W * 2.6]
+        victims.sort(key=lambda z: z.x)
+        for z in victims[:3]:
+            if z.spec.smash > 0:
+                z.take_damage(C.CHOMP_VS_GIANT)
+                self.game.burst(z.x - 10, z.y - 10, 10, (200, 60, 70), spread=120)
+            else:
+                self.game.swallow(z)
+        if victims:
+            self.game.audio.play("chomp", 0.9)
 
     def update(self, dt):
         super().update(dt)
@@ -512,9 +575,10 @@ PLANT_CLASSES = {
 
 # ---------------- 泡泡（发射物） ----------------
 class Pea:
-    def __init__(self, game, x, y, row, damage, snow=False):
+    def __init__(self, game, x, y, row, damage, snow=False, target_y=None):
         self.game = game
         self.x, self.y = float(x), float(y)
+        self.target_y = float(y if target_y is None else target_y)
         self.row = row
         self.damage = damage
         self.snow = snow
@@ -524,11 +588,15 @@ class Pea:
     def update(self, dt):
         self.t += dt
         self.x += C.PEA_SPEED * dt
+        if abs(self.target_y - self.y) > 0.5:
+            self.y += (self.target_y - self.y) * min(1.0, dt * 11.0)
+        else:
+            self.y = self.target_y
         target = None
         for z in self.game.zombies:
-            if z.dead or z.row != self.row:
+            if z.dead or z.row != self.row or z.jumping:
                 continue
-            if z.x - 28 <= self.x <= z.x + 34:
+            if z.x <= C.SCREEN_W + 12 and z.x - 28 <= self.x <= z.x + 34:
                 if target is None or z.x < target.x:
                     target = z
         if target is not None:
@@ -569,6 +637,10 @@ class Zombie:
         self.dead = False
         self.swallowed = False
         self.raged = False
+        self.rage_stun = 0.0
+        self.eat_sfx = 0.25
+        self.armor_broken = False
+        self.armor_hp = 200.0 * hp_mult if kind in ("cone", "bucket") else 0.0
         self.pole = spec.jumper
         self.jumping = False
         self.jump_t = 0.0
@@ -586,6 +658,10 @@ class Zombie:
             return
 
         factor = C.SLOW_FACTOR if self.slow > 0 else 1.0
+        if self.rage_stun > 0:  # 读报僵尸碎报瞬间震惊发怒停顿
+            self.rage_stun = max(0.0, self.rage_stun - dt)
+            self.eating = False
+            return
         if self.jumping:  # 撑杆跳在空中，不受阻挡
             self.jump_t += dt * factor
             k = min(1.0, self.jump_t / JUMP_TIME)
@@ -616,7 +692,11 @@ class Zombie:
                     self.game.audio.play("hit", 0.7)
                     self.game.burst(target.cx, target.cy + 20, 10, (150, 120, 84), spread=120, size=3.2)
             else:
-                target.take_damage(C.ZOMBIE_ATTACK_DPS * dt)
+                target.take_damage(C.ZOMBIE_ATTACK_DPS * factor * dt)
+                self.eat_sfx -= dt * factor
+                if self.eat_sfx <= 0:
+                    self.eat_sfx = 0.65
+                    self.game.audio.play("eat", 0.35)
         else:
             self.eating = False
             speed = self.speed
@@ -638,7 +718,17 @@ class Zombie:
             plant = self.game.grid[self.row][col]
             if plant is not None and not plant.dead:
                 return plant
+        # 边缘兜底：防止第 0 列左半边或跨格僵尸穿模无视植物
+        for plant in self.game.plants:
+            if plant.row == self.row and not plant.dead and plant.cx - 22 <= self.x <= plant.cx + 62:
+                return plant
         return None
+
+    @property
+    def visual_kind(self) -> str:
+        if self.armor_broken and self.kind in ("cone", "bucket"):
+            return "normal"
+        return self.kind
 
     def take_damage(self, amount, slow=False):
         if self.dead:
@@ -649,8 +739,14 @@ class Zombie:
             self.slow = C.SLOW_DURATION
         if self.hp <= 0:
             self.kill()
-        elif not self.raged and self.rage_hp and self.hp <= self.rage_hp:
+            return
+        if not self.armor_broken and self.armor_hp and self.hp <= self.armor_hp:
+            self.armor_broken = True
+            color = (240, 126, 32) if self.kind == "cone" else (168, 174, 184)
+            self.game.burst(self.x - 4, self.y - 42, 10, color, spread=120, size=3.2)
+        if not self.raged and self.rage_hp and self.hp <= self.rage_hp:
             self.raged = True
+            self.rage_stun = 0.35
             self.game.on_zombie_rage(self)
 
     def kill(self):
@@ -660,7 +756,7 @@ class Zombie:
         self.game.on_zombie_killed(self)
 
     def draw(self, surf):
-        assets.draw_zombie(surf, self.x, self.y, self.kind, self.t, self.eating,
+        assets.draw_zombie(surf, self.x, self.y, self.visual_kind, self.t, self.eating,
                            self.slow > 0, self.flash, max(0.0, self.hp / self.max_hp),
                            raged=self.raged, pole=self.pole, jump=self.jump_y,
                            smash=self.smash_phase)
@@ -686,9 +782,11 @@ class LawnMower:
         self.t += dt
         if self.state != "running":
             return
+        prev_x = self.x
         self.x += 820 * dt
+        # 连续扫掠区间检测，避免低帧率时高速割草机跨帧漏掉门口僵尸
         for z in self.game.zombies:
-            if z.row == self.row and not z.dead and abs(z.x - self.x) < 66:
+            if z.row == self.row and not z.dead and prev_x - 72 <= z.x <= self.x + 66:
                 z.kill()
         if self.x > C.SCREEN_W + 80:
             self.state = "done"

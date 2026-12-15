@@ -192,7 +192,7 @@ ZOMBIES: dict[str, ZombieSpec] = {
                        jumper=True, run_speed=44.0),
     "paper": ZombieSpec("paper", "读报僵尸", "Newspaper Zombie", hp=360, speed=19.0, score=25,
                         rage_below=210.0, rage_speed=2.5),
-    "giant": ZombieSpec("giant", "巨人僵尸", "Gargantuar", hp=3200, speed=13.0, score=150,
+    "giant": ZombieSpec("giant", "巨人僵尸", "Gargantuar", hp=3000, speed=13.0, score=150,
                         smash=1100.0, smash_interval=1.7),
 }
 
@@ -236,6 +236,8 @@ TEXTS: dict[str, tuple[str, str]] = {
     "food_desc": ("喂给任意植物，激发潜能大招", "Feed any plant to unleash its superpower"),
     "hint_food": ("点击一株植物喂食能量豆", "Click a plant to use Plant Food"),
     "hint_nofood": ("还没有能量豆", "No Plant Food available"),
+    "hint_food_full": ("能量豆已满，请先使用！", "Plant Food is full!"),
+    "prep_cd": ("准备阶段 · {s}s", "Prep · {s}s"),
     "ctrl3": ("F 能量豆    Q 返回菜单", "F Plant Food    Q Menu"),
     "to_menu": ("返回主菜单", "MAIN MENU"),
     "menu_btn": ("菜单", "MENU"),

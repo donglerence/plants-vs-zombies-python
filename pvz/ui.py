@@ -306,8 +306,12 @@ def _draw_belt_strip(surf, strip: pygame.Rect, game):
 def _draw_progress(surf, game):
     rect = PROGRESS_RECT
     waves = game.waves
-    label = assets.tr("wave_endless", n=waves.wave_number) if waves.endless \
-        else assets.tr("wave", n=waves.wave_number, total=waves.wave_count)
+    if waves.index < 0:
+        label = assets.tr("prep_cd", s=max(1, math.ceil(waves.timer)))
+    elif waves.endless:
+        label = assets.tr("wave_endless", n=waves.wave_number)
+    else:
+        label = assets.tr("wave", n=waves.wave_number, total=waves.wave_count)
     assets.draw_text(surf, label, (rect.x - 14, rect.centery), 16, (238, 232, 198),
                      anchor="midright", bold=True, shadow=(1, 2, (14, 24, 10)))
 

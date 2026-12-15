@@ -108,6 +108,9 @@ class Audio:
             _tone(0.45, 110, 104, 0.25, shape="saw", release=0.2),
         )))
         add("error", self._sound(_tone(0.14, 180, 150, 0.2, shape="square")))
+        add("eat", self._sound(_mix_layers(
+            _noise(0.07, 0.24, 0.45), _tone(0.07, 150, 95, 0.14, shape="square")
+        )))
         add("chomp", self._sound(_join(
             _mix_layers(_noise(0.08, 0.4, 0.4), _tone(0.08, 140, 90, 0.25, shape="square")),
             _mix_layers(_noise(0.10, 0.45, 0.35), _tone(0.10, 110, 60, 0.3, shape="square")),

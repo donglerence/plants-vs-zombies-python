@@ -6,7 +6,8 @@ import random
 
 from . import assets
 
-PREP_TIME = 18.0        # 第一波前的准备时间
+PREP_TIME = 14.0        # 第一波前的准备时间
+CONVEYOR_PREP_TIME = 6.0  # 传送带模式开局无需攒阳光，准备时间更短
 REST_TIME = 8.0         # 两波之间的间隔
 SPAWN_INTERVAL = 2.4    # 普通波次里僵尸的出没间隔
 FLAG_SPAWN_INTERVAL = 1.1  # 大波僵尸的出没间隔
@@ -80,7 +81,7 @@ class WaveManager:
         self.endless = mode == "endless"
         self.table = CONVEYOR_WAVES if mode == "conveyor" else ADVENTURE_WAVES
         self.index = -1                 # -1 表示还在准备阶段
-        self.timer = PREP_TIME
+        self.timer = CONVEYOR_PREP_TIME if mode == "conveyor" else PREP_TIME
         self.queue: list[str] = []
         self.spawn_timer = 0.0
         self.rest = 0.0
@@ -154,6 +155,9 @@ class WaveManager:
                 self.finished = True
             return
 
+        # 提前清光本波僵尸时自动加速衔接下一波，兼顾节奏紧凑与向日葵产阳
+        if not game.live_zombies() and self.rest > 3.2:
+            self.rest = 3.2
         self.rest -= dt
         if self.rest <= 0:
             self._begin_wave(game)

@@ -72,7 +72,7 @@
     flag:   { key: "flag",   hp: 220,  speed: 26, score: 15 },
     pole:   { key: "pole",   hp: 340,  speed: 20, score: 25, jumper: true, runSpeed: 44 },
     paper:  { key: "paper",  hp: 360,  speed: 19, score: 25, rageBelow: 210, rageSpeed: 2.5 },
-    giant:  { key: "giant",  hp: 3200, speed: 13, score: 150, smash: 1100, smashInt: 1.7 },
+    giant:  { key: "giant",  hp: 3000, speed: 13, score: 150, smash: 1100, smashInt: 1.7 },
   };
 
   function rep(k, n) { return Array.from({ length: n }, () => k); }
@@ -184,7 +184,7 @@
       this.endless = mode === "endless";
       this.table = mode === "conveyor" ? CONVEYOR_WAVES : ADVENTURE_WAVES;
       this.index = -1;
-      this.timer = 15.0;
+      this.timer = mode === "conveyor" ? 6.0 : 14.0;
       this.queue = [];
       this.spawnTimer = 0;
       this.rest = 0;
@@ -231,6 +231,7 @@
         if (game.liveZombies().length === 0) this.finished = true;
         return;
       }
+      if (game.liveZombies().length === 0 && this.rest > 3.2) this.rest = 3.2;
       this.rest -= dt;
       if (this.rest <= 0) this._beginWave(game);
     }
@@ -329,13 +330,15 @@
       this.announceTimer = 0;
       this.announceMax = 1;
       this.recentRows = [];
+      this.recentGiantRows = [];
     }
 
     start(mode) {
       if (mode) this.mode = mode;
       this.resetRound();
       if (this.mode === "conveyor") {
-        for (let i = 0; i < 3; i++) this.belt.push(this._rollBelt());
+        this.belt.push("peashooter");
+        for (let i = 0; i < 2; i++) this.belt.push(this._rollBelt());
       }
       this.state = "playing";
       this.announce(this.mode === "conveyor" ? "传送带已启动！拾取卡包部署防线！" : "准备种植植物！", "#e4f0ce");
@@ -356,14 +359,19 @@
     deselect() { this.selected = null; this.selectedSlot = null; this.dragging = false; }
 
     selectSeed(key, drag = false, slot = null) {
-      if (this.selected === key && this.selectedSlot === slot) this.deselect();
-      else { this.selected = key; this.selectedSlot = slot; this.dragging = drag; }
+      if (this.selected === key && this.selectedSlot === slot) { this.deselect(); return; }
+      if (this.mode !== "conveyor" && PLANTS[key]) {
+        const spec = PLANTS[key];
+        if (this.cooldowns[spec.key] > 0) { this.toast("种子还在装填冷却中"); this.audio.play("error", 0.5); return; }
+        if (this.sun < spec.cost) { this.toast("阳光不足！"); this.audio.play("error", 0.5); return; }
+      }
+      this.selected = key; this.selectedSlot = slot; this.dragging = drag;
     }
 
-    selectFood() {
+    selectFood(drag = false) {
       if (this.selected === "food") this.deselect();
       else if (this.food <= 0) { this.toast("还没有能量豆"); this.audio.play("error", 0.5); }
-      else { this.deselect(); this.selected = "food"; this.toast("点击一株植物喂食能量豆"); }
+      else { this.deselect(); this.selected = "food"; this.dragging = drag; this.toast("点击或拖到植物上喂食能量豆"); }
     }
 
     canPlace(col, row) {
@@ -426,14 +434,46 @@
         p.boost = 1.2;
         for (let i = 0; i < 3; i++) this.spawnSunFromPlant(p);
       } else if (p.kind === "wallnut") {
-        p.hp = p.maxHp;
+        p.hp = p.maxHp * 1.5;
       } else if (p.kind === "cherrybomb" || p.kind === "jalapeno") {
         p.fuse = Math.min(p.fuse, 0.05);
       } else if (p.kind === "mine") {
+        const wasArmed = p.armed;
         p.arm = 1;
         p.armed = true;
+        if (wasArmed) {
+          const empties = [];
+          for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (!this.grid[r][c]) empties.push([c, r]);
+          if (empties.length) {
+            const [bc, br] = empties[Math.floor(Math.random() * empties.length)];
+            const [bx, by] = cellCenter(bc, br);
+            const spec = PLANTS.mine;
+            const bonus = {
+              kind: "mine", spec, col: bc, row: br, cx: bx, cy: by,
+              maxHp: spec.hp, hp: spec.hp, t: rand(0, 3), flash: 0, dead: false, boost: 0, sparkle: 0,
+              timer: 0, pending: 0, pendingShots: 0, fuse: 0, arm: 1, armed: true, chew: 0,
+            };
+            this.grid[br][bc] = bonus;
+            this.plants.push(bonus);
+            this.burst(bx, by + 20, 12, "rgb(170,120,80)", 90, 3);
+          }
+        }
       } else if (p.kind === "chomper") {
-        p.chew = Math.min(p.chew, 0.2);
+        p.chew = 0;
+        const victims = this.zombies
+          .filter((z) => z.row === p.row && !z.dead && !z.jumping && z.x >= p.cx - 10 && z.x <= p.cx + CELL_W * 2.6)
+          .sort((a, b) => a.x - b.x);
+        for (const z of victims.slice(0, 3)) {
+          if (z.spec.smash) {
+            this.damageZombie(z, CHOMP_VS_GIANT);
+            this.burst(z.x - 10, z.y - 10, 10, "rgb(200,60,70)", 120, 3);
+          } else {
+            z.swallowed = true;
+            this.burst(z.x, z.y - 10, 12, "rgb(200,150,240)", 120, 3);
+            this.killZombie(z);
+          }
+        }
+        if (victims.length) this.audio.play("chomp", 0.9);
       }
       this.audio.play("food", 0.8);
       this.burst(p.cx, p.cy, 14, "rgb(150,255,170)", 120, 3);
@@ -443,47 +483,64 @@
 
     collectSun(s) {
       if (s.state === "collect" || s.state === "gone") return;
-      s.origin = [s.x, s.y];
-      s.state = "collect";
-      s.flyT = 0;
       if (s.kind === "food") {
-        this.food = Math.min(FOOD_MAX, this.food + 1);
+        if (this.food >= FOOD_MAX) {
+          s.life = Math.max(s.life, 6.0);
+          this.toast("能量豆已满，请先使用！");
+          this.audio.play("error", 0.45);
+          return;
+        }
+        s.origin = [s.x, s.y]; s.state = "collect"; s.flyT = 0;
+        this.food++;
         this.audio.play("food", 0.7);
         this.burst(s.x, s.y, 10, "rgb(150,255,170)", 90, 3);
         this.addText("+能量豆", s.x, s.y - 16, "#b4ffc4", 20, 0.9, -46);
-      } else {
-        this.sun += s.value;
-        this.sunPulse = 1;
-        this.audio.play("sun", 0.7);
-        this.burst(s.x, s.y, 10, "rgb(255,238,150)", 90, 3);
-        this.addText("+" + s.value, s.x, s.y - 16, "#fff0aa", 22, 0.8, -46);
+        return;
       }
+      s.origin = [s.x, s.y]; s.state = "collect"; s.flyT = 0;
+      this.sun += s.value;
+      this.sunPulse = 1;
+      this.audio.play("sun", 0.7);
+      this.burst(s.x, s.y, 10, "rgb(255,238,150)", 90, 3);
+      this.addText("+" + s.value, s.x, s.y - 16, "#fff0aa", 22, 0.8, -46);
     }
 
     spawnSunFromPlant(p) {
       this.suns.push({
-        x: p.cx + rand(-10, 10), y: p.cy - 12, targetY: p.cy + 26, value: p.spec.sunAmt,
-        kind: "sun", state: "fall", t: rand(0, 6), life: SUN_LIFETIME, radius: 22,
-        flyT: 0, origin: [p.cx, p.cy], target: [64, 44],
+        x: p.cx + rand(-6, 6), y: p.cy - 10, targetY: p.cy + 28, value: p.spec.sunAmt,
+        kind: "sun", hop: true, vx: rand(-34, 34), vy: -140, state: "fall", t: rand(0, 6),
+        life: SUN_LIFETIME, radius: 22, flyT: 0, origin: [p.cx, p.cy], target: [64, 44],
       });
     }
 
     spawnZombie(kind) {
-      const recent = this.recentRows.slice(-2);
-      const choices = [0, 1, 2, 3, 4].filter((r) => !recent.includes(r));
+      const avoid = new Set(this.recentRows.slice(-2));
+      if (kind === "giant") for (const r of this.recentGiantRows.slice(-2)) avoid.add(r);
+      let choices = [0, 1, 2, 3, 4].filter((r) => !avoid.has(r));
+      if (!choices.length && kind === "giant") {
+        const lastG = this.recentGiantRows.slice(-1);
+        choices = [0, 1, 2, 3, 4].filter((r) => !lastG.includes(r));
+      }
       const row = choices.length ? choices[Math.floor(Math.random() * choices.length)] : Math.floor(Math.random() * 5);
       this.recentRows.push(row);
+      if (kind === "giant") this.recentGiantRows.push(row);
       const spec = ZOMBIES[kind];
       const hm = this.waves.hpMult;
       this.zombies.push({
         kind, spec, row,
         x: ZOMBIE_SPAWN_X + rand(0, 56), y: A.laneCenter(row) + 8,
         maxHp: spec.hp * hm, hp: spec.hp * hm, rageHp: (spec.rageBelow || 0) * hm,
+        armorBroken: false, armorHp: (kind === "cone" || kind === "bucket") ? 200 * hm : 0,
         speed: spec.speed * rand(0.92, 1.08), t: rand(0, 10),
         flash: 0, slow: 0, eating: false, dead: false, swallowed: false, raged: false,
+        rageStun: 0, eatSfx: 0.25,
         pole: !!spec.jumper, jumping: false, jumpT: 0, jumpFrom: 0, jumpY: 0,
         smashTimer: spec.smash ? spec.smashInt * 0.5 : 0,
       });
+    }
+
+    _visualKind(z) {
+      return (z.armorBroken && (z.kind === "cone" || z.kind === "bucket")) ? "normal" : z.kind;
     }
 
     damageZombie(z, amount, slow = false) {
@@ -491,9 +548,14 @@
       z.hp -= amount;
       z.flash = 1;
       if (slow) z.slow = SLOW_DURATION;
-      if (z.hp <= 0) this.killZombie(z);
-      else if (!z.raged && z.rageHp && z.hp <= z.rageHp) {
+      if (z.hp <= 0) { this.killZombie(z); return; }
+      if (!z.armorBroken && z.armorHp && z.hp <= z.armorHp) {
+        z.armorBroken = true;
+        this.burst(z.x - 4, z.y - 42, 10, z.kind === "cone" ? "rgb(240,126,32)" : "rgb(168,174,184)", 120, 3.2);
+      }
+      if (!z.raged && z.rageHp && z.hp <= z.rageHp) {
         z.raged = true;
+        z.rageStun = 0.35;
         this.burst(z.x - 20, z.y - 6, 10, "rgb(236,230,208)", 100, 2.6);
         this.addText("!!", z.x, z.y - 70, "#ff7860", 28, 0.9, -40);
         this.audio.play("wave", 0.25);
@@ -506,7 +568,7 @@
       this.score += z.spec.score;
       if (!z.swallowed) {
         this.burst(z.x, z.y - 4, 12, "rgb(136,158,108)", 140, 3);
-        this.corpses.push({ kind: z.kind, x: z.x, y: z.y + 40, raged: z.raged, row: z.row, t: 0, life: 0.72 });
+        this.corpses.push({ kind: this._visualKind(z), x: z.x, y: z.y + 40, raged: z.raged, row: z.row, t: 0, life: 0.72 });
       }
       this.addText("+" + z.spec.score, z.x, z.y - 46, "#ffec96", 18, 0.7, -40);
       if (z.kind === "flag" || z.kind === "giant" || Math.random() < FOOD_DROP_CHANCE) {
@@ -542,11 +604,13 @@
       this.addText("SPUDOW!", p.cx, p.cy - 40, "#ffe282", 28, 0.95, -48);
     }
 
-    explode(x, y, radius, damage, small = false) {
+    explode(x, y, radius, damage, small = false, row = null) {
       for (const z of this.zombies) {
         if (z.dead) continue;
-        const dx = z.x - x, dy = z.y - y;
-        if (dx * dx + dy * dy <= radius * radius) this.damageZombie(z, damage);
+        const hit = row !== null
+          ? (Math.abs(z.row - row) <= 1 && Math.abs(z.x - x) <= CELL_W * 1.65)
+          : ((z.x - x) * (z.x - x) + (z.y - y) * (z.y - y) <= radius * radius);
+        if (hit) this.damageZombie(z, damage);
       }
       this.audio.play("explode", small ? 0.7 : 1.0);
       this.shake = Math.max(this.shake, small ? 0.28 : 0.5);
@@ -562,7 +626,7 @@
     }
 
     fireLane(row, x) {
-      this.fires.push({ row, x0: x - 20, front: x - 20, age: 0, hit: new Set(), dead: false });
+      this.fires.push({ row, origin: x, left: x, right: x, age: 0, hit: new Set(), dead: false });
       this.audio.play("fire", 1.0);
       this.shake = Math.max(this.shake, 0.3);
       this.burst(x, A.laneCenter(row), 20, "rgb(255,170,60)", 200, 4);
@@ -642,9 +706,9 @@
         }
         if (inRect(x, y, SHOVEL_RECT)) {
           if (this.selected === "shovel") this.deselect();
-          else { this.deselect(); this.selected = "shovel"; }
+          else { this.deselect(); this.selected = "shovel"; this.dragging = true; }
         } else if (inRect(x, y, FOOD_PANEL)) {
-          this.selectFood();
+          this.selectFood(true);
         } else if (inRect(x, y, TOP_MENU_BTN)) {
           this.deselect(); this.state = "paused";
         }
@@ -656,7 +720,7 @@
         if (this.selected === "shovel") this.useShovel(col, row);
         else if (this.selected === "food") this.useFood(col, row);
         else this.tryPlant(col, row);
-      } else if (this.selected && y >= BOARD_BOTTOM) {
+      } else if (this.selected) {
         this.deselect();
       }
     }
@@ -665,8 +729,11 @@
 
     onPointerUp(x, y) {
       this.mouse = { x, y };
-      if (this.state === "playing" && this.dragging && PLANTS[this.selected] && inBoard(x, y)) {
-        this.tryPlant(colAt(x), rowAt(y));
+      if (this.state === "playing" && this.dragging && this.selected && inBoard(x, y)) {
+        const col = colAt(x), row = rowAt(y);
+        if (this.selected === "shovel") this.useShovel(col, row);
+        else if (this.selected === "food") this.useFood(col, row);
+        else if (PLANTS[this.selected]) this.tryPlant(col, row);
       }
       this.dragging = false;
     }
@@ -770,11 +837,12 @@
     _shootFrom(p) {
       const snow = p.kind === "snowpea";
       for (const row of this._plantLanes(p)) {
-        const y = A.laneCenter(row) - 16;
-        this.peas.push({ x: p.cx + 30, y, row, damage: p.spec.dmg, snow, t: 0, dead: false });
+        const targetY = A.laneCenter(row) - 16;
+        const startY = p.kind === "threepeater" ? p.cy - 16 + (row - p.row) * 20 : targetY;
+        this.peas.push({ x: p.cx + 30, y: startY, targetY, row, damage: p.spec.dmg, snow, t: 0, dead: false });
         for (let i = 0; i < 3; i++) {
           this.particles.push({
-            x: p.cx + 32, y, vx: rand(30, 90), vy: rand(-40, 40), life: 0.18, maxLife: 0.18,
+            x: p.cx + 32, y: startY, vx: rand(30, 90), vy: rand(-40, 40), life: 0.18, maxLife: 0.18,
             color: snow ? "rgb(196,240,255)" : "rgb(148,232,86)", size: 2.2, gravity: 0,
           });
         }
@@ -809,7 +877,7 @@
           }
           p.timer -= dt;
           const lanes = this._plantLanes(p);
-          const hasTarget = this.zombies.some((z) => !z.dead && lanes.includes(z.row) && z.x > p.cx - 16);
+          const hasTarget = this.zombies.some((z) => !z.dead && lanes.includes(z.row) && z.x > p.cx - 16 && z.x <= SCREEN_W - 8);
           if (p.timer <= 0 && hasTarget) {
             this._shootFrom(p);
             const rate = p.boost > 0 ? 3.0 : 1.0;
@@ -820,7 +888,7 @@
           if (p.timer < -1) p.timer = -1;
         } else if (p.kind === "cherrybomb") {
           p.fuse -= dt;
-          if (p.fuse <= 0) { p.dead = true; this.explode(p.cx, p.cy, CHERRY_RADIUS, CHERRY_DAMAGE); }
+          if (p.fuse <= 0) { p.dead = true; this.explode(p.cx, p.cy, CHERRY_RADIUS, CHERRY_DAMAGE, false, p.row); }
         } else if (p.kind === "jalapeno") {
           p.fuse -= dt;
           if (p.fuse <= 0) { p.dead = true; this.fireLane(p.row, p.cx); }
@@ -889,6 +957,11 @@
         if (z.dead) continue;
         const factor = z.slow > 0 ? SLOW_FACTOR : 1.0;
 
+        if (z.rageStun > 0) {
+          z.rageStun = Math.max(0, z.rageStun - dt);
+          z.eating = false;
+          continue;
+        }
         if (z.jumping) {
           z.jumpT += dt * factor;
           const k = Math.min(1, z.jumpT / JUMP_TIME);
@@ -899,8 +972,13 @@
         }
 
         const col = colAt(z.x - 14);
-        const target = (col >= 0 && col < COLS && this.grid[z.row][col] && !this.grid[z.row][col].dead)
+        let target = (col >= 0 && col < COLS && this.grid[z.row][col] && !this.grid[z.row][col].dead)
           ? this.grid[z.row][col] : null;
+        if (!target) {
+          for (const pl of this.plants) {
+            if (pl.row === z.row && !pl.dead && z.x >= pl.cx - 22 && z.x <= pl.cx + 62) { target = pl; break; }
+          }
+        }
         if (target) {
           if (z.pole) {
             z.jumping = true; z.jumpT = 0; z.jumpFrom = z.x; z.eating = false;
@@ -918,7 +996,9 @@
               this.burst(target.cx, target.cy + 20, 10, "rgb(150,120,84)", 120, 3.2);
             }
           } else {
-            this._damagePlant(target, ZOMBIE_ATTACK_DPS * dt);
+            this._damagePlant(target, ZOMBIE_ATTACK_DPS * factor * dt);
+            z.eatSfx -= dt * factor;
+            if (z.eatSfx <= 0) { z.eatSfx = 0.65; this.audio.play("eat", 0.35); }
           }
         } else {
           z.eating = false;
@@ -934,10 +1014,12 @@
       for (const pea of this.peas) {
         pea.t += dt;
         pea.x += PEA_SPEED * dt;
+        if (Math.abs(pea.targetY - pea.y) > 0.5) pea.y += (pea.targetY - pea.y) * Math.min(1, dt * 11);
+        else pea.y = pea.targetY;
         let target = null;
         for (const z of this.zombies) {
-          if (z.dead || z.row !== pea.row) continue;
-          if (pea.x >= z.x - 28 && pea.x <= z.x + 34) {
+          if (z.dead || z.row !== pea.row || z.jumping) continue;
+          if (z.x <= SCREEN_W + 12 && pea.x >= z.x - 28 && pea.x <= z.x + 34) {
             if (!target || z.x < target.x) target = z;
           }
         }
@@ -956,9 +1038,10 @@
       for (const m of this.mowers) {
         m.t += dt;
         if (m.state !== "running") continue;
+        const prevX = m.x;
         m.x += 820 * dt;
         for (const z of this.zombies) {
-          if (z.row === m.row && !z.dead && Math.abs(z.x - m.x) < 66) this.killZombie(z);
+          if (z.row === m.row && !z.dead && z.x >= prevX - 72 && z.x <= m.x + 66) this.killZombie(z);
         }
         if (m.x > SCREEN_W + 80) m.state = "done";
       }
@@ -967,14 +1050,14 @@
     _updateFires(dt) {
       for (const f of this.fires) {
         f.age += dt;
-        if (f.front < SCREEN_W + 80) {
-          f.front += 1500 * dt;
-          for (const z of this.zombies) {
-            if (z.row === f.row && !z.dead && !f.hit.has(z) && z.x <= f.front) {
-              f.hit.add(z);
-              this.damageZombie(z, FIRE_DAMAGE);
-              this.burst(z.x, z.y - 10, 10, "rgb(255,170,60)", 140, 3.2);
-            }
+        if (f.left > BOARD_X - 30) f.left = Math.max(BOARD_X - 30, f.left - 1700 * dt);
+        if (f.right < SCREEN_W + 80) f.right = Math.min(SCREEN_W + 80, f.right + 1700 * dt);
+        for (const z of this.zombies) {
+          if (z.row === f.row && !z.dead && !f.hit.has(z) && z.x >= f.left && z.x <= f.right) {
+            f.hit.add(z);
+            z.slow = 0;
+            this.damageZombie(z, FIRE_DAMAGE);
+            this.burst(z.x, z.y - 10, 10, "rgb(255,170,60)", 140, 3.2);
           }
         }
         if (f.age > 1.3) f.dead = true;
@@ -985,8 +1068,15 @@
       for (const s of this.suns) {
         s.t += dt;
         if (s.state === "fall") {
-          s.y += SUN_FALL_SPEED * dt;
-          if (s.y >= s.targetY) { s.y = s.targetY; s.state = "idle"; }
+          if (s.hop) {
+            s.x = Math.max(BOARD_X + 20, Math.min(BOARD_RIGHT - 20, s.x + s.vx * dt));
+            s.vy += 420 * dt;
+            s.y += s.vy * dt;
+            if (s.vy > 0 && s.y >= s.targetY) { s.y = s.targetY; s.state = "idle"; }
+          } else {
+            s.y += SUN_FALL_SPEED * dt;
+            if (s.y >= s.targetY) { s.y = s.targetY; s.state = "idle"; }
+          }
         } else if (s.state === "idle") {
           s.life -= dt;
           if (s.life <= 0) s.state = "gone";
@@ -1059,6 +1149,15 @@
             A.fillRR(ctx, p.cx - 20, p.cy + 47, 40, 4, 2, "rgb(52,40,26)");
             A.fillRR(ctx, p.cx - 20, p.cy + 47, Math.max(1, 40 * ratio), 4, 2,
               ratio > 0.5 ? "rgb(96,196,72)" : (ratio > 0.25 ? "rgb(255,214,92)" : "rgb(206,66,54)"));
+          } else if (p.hp > p.maxHp) {
+            A.fillRR(ctx, p.cx - 20, p.cy + 47, 40, 4, 2, "rgb(112,246,206)");
+          }
+          if (p.kind === "mine" && !p.armed) {
+            A.fillRR(ctx, p.cx - 20, p.cy + 52, 40, 4, 2, "rgb(54,34,18)");
+            A.fillRR(ctx, p.cx - 20, p.cy + 52, Math.max(1, 40 * Math.min(1, p.arm)), 4, 2, "rgb(255,178,66)");
+          } else if (p.kind === "chomper" && p.chew > 0) {
+            A.fillRR(ctx, p.cx - 20, p.cy + 52, 40, 4, 2, "rgb(46,20,66)");
+            A.fillRR(ctx, p.cx - 20, p.cy + 52, Math.max(1, 40 * (1 - Math.min(1, p.chew / CHOMP_TIME))), 4, 2, "rgb(198,126,250)");
           }
         }
         for (const c of this.corpses) {
@@ -1075,16 +1174,17 @@
         for (const z of this.zombies) {
           if (z.row !== row) continue;
           const sp = z.spec.smash ? 1 - Math.max(0, z.smashTimer) / z.spec.smashInt : 0;
-          A.drawZombie(ctx, z.x, z.y, z.kind, z.t, z.eating, z.slow > 0, z.flash, Math.max(0, z.hp / z.maxHp), z.raged, z.pole, z.jumpY, sp);
+          A.drawZombie(ctx, z.x, z.y, this._visualKind(z), z.t, z.eating, z.slow > 0, z.flash, Math.max(0, z.hp / z.maxHp), z.raged, z.pole, z.jumpY, sp);
         }
       }
 
-      // 火爆辣椒烈焰
+      // 火爆辣椒全行烈焰
       for (const f of this.fires) {
         const baseY = A.laneCenter(f.row) + 38;
-        let x = f.x0, i = 0;
-        while (x < Math.min(f.front, SCREEN_W + 20)) {
-          const local = f.age - (x - f.x0) / 1500;
+        let x = Math.max(BOARD_X - 10, f.left), i = 0;
+        const endX = Math.min(f.right, SCREEN_W + 20);
+        while (x < endX) {
+          const local = f.age - Math.abs(x - f.origin) / 1700;
           if (local >= 0) {
             const fade = Math.max(0, 1 - local / 0.95);
             const h = (34 + 22 * (0.5 + 0.5 * Math.sin(f.age * 24 + i * 1.7))) * fade;
@@ -1282,7 +1382,9 @@
 
       // 右下角原版自右向左推进旗帜进度条
       const pr = PROGRESS_RECT, w = this.waves;
-      const wLabel = w.endless ? `无尽 · 第 ${w.waveNumber} 波` : `第 ${w.waveNumber} / ${w.waveCount} 波`;
+      const wLabel = w.index < 0
+        ? `准备阶段 · ${Math.max(1, Math.ceil(w.timer))}s`
+        : (w.endless ? `无尽 · 第 ${w.waveNumber} 波` : `第 ${w.waveNumber} / ${w.waveCount} 波`);
       drawText(ctx, wLabel, pr.x - 14, pr.y + pr.h * 0.5, 16, "rgb(238,232,198)", "right", true);
 
       A.fillRR(ctx, pr.x, pr.y + 2, pr.w, pr.h, 11, "rgb(22,32,16)");

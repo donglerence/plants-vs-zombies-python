@@ -112,13 +112,16 @@ class Game:
         self.announce_timer = 0.0
         self.announce_max = 1.0
         self.recent_rows: list[int] = []
+        self.recent_giant_rows: list[int] = []
 
     def start(self, mode: str | None = None) -> None:
         if mode in MODES:
             self.mode = mode
         self.reset_round()
         if self.mode == "conveyor":
-            for _ in range(3):
+            # 开局保底发 1 张豌豆射手，避免纯防御卡开局卡死
+            self.belt.append("peashooter")
+            for _ in range(2):
                 self.belt.append(self._roll_belt())
         self.state = "playing"
         self.announce(assets.tr("belt_hint" if self.mode == "conveyor" else "prep"), (228, 240, 206))
@@ -284,8 +287,9 @@ class Game:
                 else:
                     self.deselect()
                     self.selected = "shovel"
+                    self.dragging = True
             elif ui.FOOD_PANEL.collidepoint(pos):
-                self.select_food()
+                self.select_food(drag=True)
             elif ui.TOP_MENU_BUTTON.collidepoint(pos):
                 self.deselect()
                 self.state = "paused"
@@ -299,14 +303,22 @@ class Game:
                 self.use_food(*cell)
             else:
                 self.try_plant(*cell)
+        elif cell is None and self.selected is not None:
+            # 点击草坪外任意非按钮空白区域，立即取消手持卡片/铲子/能量豆
+            self.deselect()
 
     def on_mouse_up(self, pos, button: int) -> None:
         if self.state != "playing" or button != 1:
             return
-        if self.dragging and self.selected in C.PLANTS:
+        if self.dragging and self.selected is not None:
             cell = self.cell_at(pos)
             if cell is not None:
-                self.try_plant(*cell)
+                if self.selected == "shovel":
+                    self.use_shovel(*cell)
+                elif self.selected == "food":
+                    self.use_food(*cell)
+                elif self.selected in C.PLANTS:
+                    self.try_plant(*cell)
         self.dragging = False
 
     def cell_at(self, pos) -> tuple[int, int] | None:
@@ -318,12 +330,22 @@ class Game:
     def select_seed(self, key: str, drag: bool = False, slot: int | None = None) -> None:
         if self.selected == key and self.selected_slot == slot:
             self.deselect()
-        else:
-            self.selected = key
-            self.selected_slot = slot
-            self.dragging = drag
+            return
+        if self.mode != "conveyor" and key in C.PLANTS:
+            spec = C.PLANTS[key]
+            if self.cooldowns[spec.key] > 0:
+                self.toast(assets.tr("hint_cd"))
+                self.audio.play("error", 0.5)
+                return
+            if self.sun < spec.cost:
+                self.toast(assets.tr("hint_sun"))
+                self.audio.play("error", 0.5)
+                return
+        self.selected = key
+        self.selected_slot = slot
+        self.dragging = drag
 
-    def select_food(self) -> None:
+    def select_food(self, drag: bool = False) -> None:
         if self.selected == "food":
             self.deselect()
         elif self.food <= 0:
@@ -332,6 +354,7 @@ class Game:
         else:
             self.deselect()
             self.selected = "food"
+            self.dragging = drag
             self.toast(assets.tr("hint_food"))
 
     def can_place(self, col: int, row: int) -> bool:
@@ -411,14 +434,20 @@ class Game:
     def collect_sun(self, sun: Sun) -> None:
         if sun.state in ("collect", "gone"):
             return
-        sun.collect()
         if sun.kind == "food":
-            self.food = min(C.FOOD_MAX, self.food + 1)
+            if self.food >= C.FOOD_MAX:
+                sun.life = max(sun.life, 6.0)
+                self.toast(assets.tr("hint_food_full"))
+                self.audio.play("error", 0.45)
+                return
+            sun.collect()
+            self.food += 1
             self.audio.play("food", 0.7)
             self.burst(sun.x, sun.y, 10, (150, 255, 170), spread=90, size=3)
             self.texts.append(FloatingText("+" + assets.tr("food"), sun.x, sun.y - 16,
                                            (180, 255, 196), 20, 0.9, -46))
             return
+        sun.collect()
         self.sun += sun.value
         self.sun_pulse = 1.0
         self.audio.play("sun", 0.7)
@@ -427,13 +456,20 @@ class Game:
                                        (255, 240, 170), 22, 0.8, -46))
 
     def spawn_sun_from_plant(self, plant) -> None:
-        self.suns.append(Sun(plant.cx + random.uniform(-8, 8), plant.cy - 12,
-                             plant.cy + 26, plant.spec.sun_amount))
+        self.suns.append(Sun(plant.cx + random.uniform(-6, 6), plant.cy - 10,
+                             plant.cy + 28, plant.spec.sun_amount, hop=True))
 
     def spawn_zombie(self, kind: str) -> None:
-        choices = [r for r in range(C.ROWS) if r not in self.recent_rows[-2:]]
+        avoid = set(self.recent_rows[-2:])
+        if kind == "giant":
+            avoid.update(self.recent_giant_rows[-2:])
+        choices = [r for r in range(C.ROWS) if r not in avoid]
+        if not choices and kind == "giant":
+            choices = [r for r in range(C.ROWS) if r not in self.recent_giant_rows[-1:]]
         row = random.choice(choices or list(range(C.ROWS)))
         self.recent_rows.append(row)
+        if kind == "giant":
+            self.recent_giant_rows.append(row)
         self.zombies.append(Zombie(self, kind, row, self.waves.hp_mult))
 
     def on_zombie_rage(self, zombie: Zombie) -> None:
@@ -451,7 +487,7 @@ class Game:
         if not zombie.swallowed:
             self.burst(zombie.x, zombie.y - 4, 14, (136, 158, 108), spread=150, size=3)
             self.burst(zombie.x, zombie.y - 22, 5, (92, 110, 76), spread=100, size=2)
-            corpse = Corpse(zombie.kind, zombie.x, zombie.y + 40, zombie.raged, zombie.row)
+            corpse = Corpse(zombie.visual_kind, zombie.x, zombie.y + 40, zombie.raged, zombie.row)
             self.corpses.append(corpse)
         self.texts.append(FloatingText(f"+{zombie.spec.score}", zombie.x,
                                        zombie.y - 46, (255, 236, 150), 18, 0.7, -40))
@@ -481,12 +517,18 @@ class Game:
                                            color, random.uniform(2.8, 6.0), 260))
         self.texts.append(FloatingText("SPUDOW!", plant.cx, plant.cy - 40, (255, 226, 130), 28, 0.95, -48))
 
-    def explode(self, x: float, y: float, radius: float, damage: float, small: bool = False) -> None:
+    def explode(self, x: float, y: float, radius: float, damage: float, small: bool = False,
+                row: int | None = None) -> None:
         for z in self.zombies:
             if z.dead:
                 continue
-            dx, dy = z.x - x, z.y - y
-            if dx * dx + dy * dy <= radius * radius:
+            if row is not None:
+                # 樱桃炸弹：精准 3x3 网格判定，不漏对角格边缘僵尸
+                hit = abs(z.row - row) <= 1 and abs(z.x - x) <= C.CELL_W * 1.65
+            else:
+                dx, dy = z.x - x, z.y - y
+                hit = dx * dx + dy * dy <= radius * radius
+            if hit:
                 z.take_damage(damage)
         self.audio.play("explode", 0.7 if small else 1.0)
         self.shake = max(self.shake, 0.28 if small else 0.5)
@@ -500,7 +542,7 @@ class Game:
         self.texts.append(FloatingText("BOOM!", x, y - 40, (255, 226, 150), 24 if small else 30, 0.9, -50))
 
     def fire_lane(self, row: int, x: float) -> None:
-        self.fires.append(FireWave(self, row, x - 20))
+        self.fires.append(FireWave(self, row, x))
         self.audio.play("fire", 1.0)
         self.shake = max(self.shake, 0.3)
         self.burst(x, C.lane_center(row), 20, (255, 170, 60), spread=200, size=4)

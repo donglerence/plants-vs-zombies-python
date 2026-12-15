@@ -358,6 +358,151 @@ class GameTestCase(unittest.TestCase):
         g.on_mouse_down(ui.PAUSE_MENU_BTN.center, 1)
         self.assertEqual(g.state, "menu")
 
+    def test_chilled_zombie_eats_slower(self) -> None:
+        g = self.g
+        self.assertTrue(self.plant(2, 0, "wallnut"))
+        self.assertTrue(self.plant(2, 1, "wallnut"))
+        w_norm, w_slow = g.grid[0][2], g.grid[1][2]
+        z_norm = Zombie(g, "normal", 0)
+        z_slow = Zombie(g, "normal", 1)
+        z_norm.x = w_norm.cx + 40
+        z_slow.x = w_slow.cx + 40
+        z_slow.slow = 3.0
+        g.zombies += [z_norm, z_slow]
+        self.tick(1.0)
+        dmg_norm = w_norm.max_hp - w_norm.hp
+        dmg_slow = w_slow.max_hp - w_slow.hp
+        self.assertGreater(dmg_norm, 20.0)
+        self.assertLess(dmg_slow, dmg_norm * 0.6)
+
+    def test_jalapeno_burns_both_left_and_right_and_melts_chill(self) -> None:
+        g = self.g
+        self.assertTrue(self.plant(5, 2, "jalapeno"))
+        left_z = Zombie(g, "cone", 2)
+        left_z.x = C.BOARD_X + 60
+        right_z = Zombie(g, "giant", 2)
+        right_z.x = C.BOARD_X + 7 * C.CELL_W
+        right_z.slow = 3.0
+        g.zombies += [left_z, right_z]
+        self.tick(1.6)
+        self.assertTrue(left_z.dead, "Jalapeno must burn zombies to its left too")
+        self.assertLess(right_z.hp, right_z.max_hp)
+        self.assertEqual(right_z.slow, 0.0, "fire must melt chill slow")
+
+    def test_cone_and_bucket_armor_breaks_visually(self) -> None:
+        g = self.g
+        cone = Zombie(g, "cone", 0)
+        bucket = Zombie(g, "bucket", 1)
+        g.zombies += [cone, bucket]
+        self.assertEqual(cone.visual_kind, "cone")
+        cone.take_damage(160)
+        self.assertTrue(cone.armor_broken)
+        self.assertEqual(cone.visual_kind, "normal")
+        bucket.take_damage(360)
+        self.assertTrue(bucket.armor_broken)
+        self.assertEqual(bucket.visual_kind, "normal")
+
+    def test_shooter_ignores_offscreen_zombies(self) -> None:
+        g = self.g
+        self.assertTrue(self.plant(1, 0, "peashooter"))
+        shooter = g.grid[0][1]
+        z = Zombie(g, "normal", 0)
+        z.x = C.SCREEN_W + 40
+        g.zombies.append(z)
+        self.assertFalse(shooter.has_target())
+        z.x = C.SCREEN_W - 20
+        self.assertTrue(shooter.has_target())
+
+    def test_cherry_bomb_hits_diagonal_3x3_corners(self) -> None:
+        g = self.g
+        self.assertTrue(self.plant(4, 2, "cherrybomb"))
+        center_x = g.grid[2][4].cx
+        corner = Zombie(g, "cone", 1)
+        corner.x = center_x + C.CELL_W + 30  # 对角格偏右
+        g.zombies.append(corner)
+        self.tick(1.4)
+        self.assertTrue(corner.dead)
+
+    def test_conveyor_starts_with_guaranteed_shooter(self) -> None:
+        g = self.g
+        g.start("conveyor")
+        self.assertIn("peashooter", g.belt)
+
+    def test_cannot_select_unaffordable_or_cooling_seed(self) -> None:
+        g = self.g
+        g.sun = 25
+        g.select_seed("peashooter")
+        self.assertIsNone(g.selected, "unaffordable seed must not be selected")
+        g.sun = 500
+        g.cooldowns["peashooter"] = 5.0
+        g.select_seed("peashooter")
+        self.assertIsNone(g.selected, "recharging seed must not be selected")
+
+    def test_drag_shovel_and_food_and_cancel_outside_board(self) -> None:
+        g = self.g
+        self.assertTrue(self.plant(1, 1, "peashooter"))
+        # 点击草坪外自动取消选卡
+        g.sun = 500
+        g.cooldowns["sunflower"] = 0.0
+        g.select_seed("sunflower")
+        self.assertEqual(g.selected, "sunflower")
+        g.on_mouse_down((40, 300), 1)  # 左侧房屋区
+        self.assertIsNone(g.selected)
+
+        # 拖拽能量豆到植物松手生效
+        g.food = 1
+        g.on_mouse_down(ui.FOOD_PANEL.center, 1)
+        self.assertEqual(g.selected, "food")
+        g.on_mouse_up(C.cell_center(1, 1), 1)
+        self.assertEqual(g.food, 0)
+        self.assertGreater(g.grid[1][1].boost, 0.0)
+
+        # 拖拽铁铲到植物松手铲除
+        g.on_mouse_down(ui.SHOVEL_RECT.center, 1)
+        self.assertEqual(g.selected, "shovel")
+        g.on_mouse_up(C.cell_center(1, 1), 1)
+        self.assertIsNone(g.grid[1][1])
+
+    def test_full_food_does_not_waste_ground_pickup(self) -> None:
+        g = self.g
+        g.food = C.FOOD_MAX
+        pickup = Sun(400, 400, 400, 1, falling=False, kind="food")
+        g.suns.append(pickup)
+        g.collect_sun(pickup)
+        self.assertEqual(g.food, C.FOOD_MAX)
+        self.assertEqual(pickup.state, "idle", "ground plant food should stay available when full")
+
+    def test_mower_sweep_never_misses_zombie_on_lag_frame(self) -> None:
+        g = self.g
+        z = Zombie(g, "paper", 1)
+        z.x = 160.0  # 已经冲到房屋门口（割草机左侧）
+        g.zombies.append(z)
+        g.mowers[1].trigger()
+        g.mowers[1].update(0.05)  # 模拟 20fps 卡顿大步长
+        self.assertTrue(z.dead)
+
+    def test_chomper_plant_food_devours_ahead(self) -> None:
+        g = self.g
+        self.assertTrue(self.plant(1, 2, "chomper"))
+        ch = g.grid[2][1]
+        z1 = Zombie(g, "cone", 2); z1.x = ch.cx + C.CELL_W * 1.5
+        z2 = Zombie(g, "bucket", 2); z2.x = ch.cx + C.CELL_W * 2.2
+        g.zombies += [z1, z2]
+        g.food = 1
+        g.use_food(1, 2)
+        self.assertTrue(z1.dead and z2.dead)
+
+    def test_armed_mine_plant_food_spawns_bonus_mine(self) -> None:
+        g = self.g
+        self.assertTrue(self.plant(2, 2, "mine"))
+        m = g.grid[2][2]
+        m.arm, m.armed = 1.0, True
+        before = len([p for p in g.plants if p.kind == "mine"])
+        g.food = 1
+        g.use_food(2, 2)
+        after = len([p for p in g.plants if p.kind == "mine"])
+        self.assertEqual(after, before + 1)
+
 
 if __name__ == "__main__":
     unittest.main()

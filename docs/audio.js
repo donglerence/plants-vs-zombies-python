@@ -105,6 +105,10 @@
         case "error":
           this._tone(0, 0.13, 180, 140, 0.16 * v, "square");
           break;
+        case "eat":
+          this._noise(0, 0.07, 0.20 * v, 1100);
+          this._tone(0, 0.07, 150, 95, 0.12 * v, "square");
+          break;
         case "chomp":
           this._noise(0.00, 0.08, 0.30 * v, 1100);
           this._tone(0.00, 0.08, 145, 85, 0.20 * v, "square");
