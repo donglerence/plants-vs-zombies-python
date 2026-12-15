@@ -1,0 +1,1565 @@
+// 植物大战僵尸 · 2.5D 网页触屏版核心逻辑与 UI（零外部依赖，微信浏览器直开即玩）
+(function () {
+  "use strict";
+
+  const A = window.PVZArt;
+  const SCREEN_W = A.SCREEN_W;
+  const SCREEN_H = A.SCREEN_H;
+  const HUD_H = 116;
+  const COLS = A.COLS;
+  const ROWS = A.ROWS;
+  const CELL_W = A.CELL_W;
+  const CELL_H = A.CELL_H;
+  const BOARD_X = A.BOARD_X;
+  const BOARD_Y = A.BOARD_Y;
+  const BOARD_W = A.BOARD_W;
+  const BOARD_H = A.BOARD_H;
+  const BOARD_RIGHT = A.BOARD_RIGHT;
+  const BOARD_BOTTOM = A.BOARD_BOTTOM;
+
+  const ZOMBIE_SPAWN_X = SCREEN_W + 40;
+  const MOWER_X = BOARD_X - 34;
+  const MOWER_TRIGGER_X = BOARD_X - 6;
+  const HOUSE_X = BOARD_X - 84;
+
+  const START_SUN = 100;
+  const SUN_VALUE = 25;
+  const SUN_LIFETIME = 10.5;
+  const SUN_FALL_SPEED = 55;
+  const ZOMBIE_ATTACK_DPS = 40;
+  const PEA_SPEED = 430;
+  const SLOW_DURATION = 3.0;
+  const SLOW_FACTOR = 0.45;
+  const CHERRY_DAMAGE = 1800;
+  const CHERRY_RADIUS = CELL_W * 1.55;
+  const MINE_ARM_TIME = 9.0;
+  const MINE_DAMAGE = 1800;
+  const MINE_RADIUS = CELL_W * 0.95;
+  const CHOMP_RANGE = CELL_W * 1.15;
+  const CHOMP_TIME = 16.0;
+  const CHOMP_VS_GIANT = 900;
+  const FIRE_DAMAGE = 1800;
+  const FOOD_MAX = 3;
+  const FOOD_DROP_CHANCE = 0.09;
+  const BOOST_TIME = 6.0;
+  const BELT_INTERVAL = 4.2;
+  const BELT_MAX = 10;
+  const JUMP_TIME = 0.8;
+  const JUMP_DIST = CELL_W * 1.25;
+
+  const PLANT_ORDER = [
+    "sunflower", "peashooter", "wallnut", "snowpea", "repeater",
+    "cherrybomb", "mine", "chomper", "threepeater", "jalapeno",
+  ];
+
+  const PLANTS = {
+    sunflower:   { key: "sunflower",   name: "向日葵",   desc: "持续生产额外的阳光",               cost: 50,  cd: 7,  hp: 300,  sunInt: 10, sunAmt: 25, belt: 0 },
+    peashooter:  { key: "peashooter",  name: "豌豆射手", desc: "向本行僵尸发射豌豆",               cost: 100, cd: 7,  hp: 300,  fire: 1.4, dmg: 20, burst: 1, belt: 5 },
+    wallnut:     { key: "wallnut",     name: "坚果墙",   desc: "拥有坚硬外壳，阻挡僵尸前进",       cost: 50,  cd: 20, hp: 4000, belt: 4 },
+    snowpea:     { key: "snowpea",     name: "寒冰射手", desc: "发射寒冰豌豆，造成伤害并减速",     cost: 175, cd: 8,  hp: 300,  fire: 1.5, dmg: 20, burst: 1, belt: 3 },
+    repeater:    { key: "repeater",    name: "双发射手", desc: "每次连续发射两颗豌豆",             cost: 200, cd: 8,  hp: 300,  fire: 1.5, dmg: 20, burst: 2, belt: 2 },
+    cherrybomb:  { key: "cherrybomb",  name: "樱桃炸弹", desc: "引爆周围区域内的所有僵尸",         cost: 150, cd: 35, hp: 300,  belt: 3 },
+    mine:        { key: "mine",        name: "土豆地雷", desc: "破土装填完成后，僵尸一碰即炸",     cost: 25,  cd: 20, hp: 300,  belt: 4 },
+    chomper:     { key: "chomper",     name: "大嘴花",   desc: "一口吞下整只僵尸，咀嚼时脆弱",     cost: 150, cd: 8,  hp: 300,  belt: 2 },
+    threepeater: { key: "threepeater", name: "三线射手", desc: "同时在三条路线上发射豌豆",         cost: 325, cd: 8,  hp: 300,  fire: 1.5, dmg: 20, burst: 1, belt: 1 },
+    jalapeno:    { key: "jalapeno",    name: "火爆辣椒", desc: "化作烈焰摧毁整条路线上的僵尸",     cost: 125, cd: 35, hp: 300,  belt: 3 },
+  };
+
+  const ZOMBIES = {
+    normal: { key: "normal", hp: 200,  speed: 20, score: 10 },
+    cone:   { key: "cone",   hp: 350,  speed: 20, score: 15 },
+    bucket: { key: "bucket", hp: 550,  speed: 18, score: 20 },
+    flag:   { key: "flag",   hp: 220,  speed: 26, score: 15 },
+    pole:   { key: "pole",   hp: 340,  speed: 20, score: 25, jumper: true, runSpeed: 44 },
+    paper:  { key: "paper",  hp: 360,  speed: 19, score: 25, rageBelow: 210, rageSpeed: 2.5 },
+    giant:  { key: "giant",  hp: 3200, speed: 13, score: 150, smash: 1100, smashInt: 1.7 },
+  };
+
+  function rep(k, n) { return Array.from({ length: n }, () => k); }
+
+  const ADVENTURE_WAVES = [
+    { zombies: rep("normal", 2) },
+    { zombies: rep("normal", 3) },
+    { zombies: [...rep("normal", 2), ...rep("cone", 2)] },
+    { zombies: [...rep("normal", 3), ...rep("cone", 2), "pole"] },
+    { zombies: [...rep("normal", 4), ...rep("cone", 2), ...rep("paper", 2), "flag"], flag: true },
+    { zombies: [...rep("pole", 2), ...rep("cone", 2), ...rep("bucket", 2)] },
+    { zombies: [...rep("paper", 3), ...rep("bucket", 2), ...rep("cone", 2)] },
+    { zombies: [...rep("normal", 4), ...rep("pole", 3), ...rep("bucket", 2)] },
+    { zombies: [...rep("paper", 3), ...rep("bucket", 3), ...rep("pole", 3), "flag"], flag: true },
+    { zombies: [...rep("cone", 3), ...rep("bucket", 4), ...rep("paper", 3), ...rep("pole", 2)] },
+    { zombies: [...rep("normal", 6), ...rep("cone", 3), ...rep("pole", 3), ...rep("paper", 3), "giant", "flag"], flag: true },
+    { zombies: [...rep("giant", 2), ...rep("bucket", 4), ...rep("paper", 4), ...rep("pole", 4), ...rep("cone", 4), ...rep("normal", 6), "flag"], flag: true },
+  ];
+
+  const CONVEYOR_WAVES = [
+    { zombies: rep("normal", 3) },
+    { zombies: [...rep("normal", 3), ...rep("cone", 2)] },
+    { zombies: [...rep("normal", 2), ...rep("cone", 2), ...rep("pole", 2)] },
+    { zombies: [...rep("paper", 2), ...rep("cone", 3), "flag"], flag: true },
+    { zombies: [...rep("bucket", 3), ...rep("pole", 3), ...rep("normal", 2)] },
+    { zombies: [...rep("paper", 3), ...rep("bucket", 3), ...rep("cone", 3)] },
+    { zombies: ["giant", ...rep("pole", 3), ...rep("cone", 3), ...rep("normal", 3), "flag"], flag: true },
+    { zombies: [...rep("giant", 2), ...rep("bucket", 4), ...rep("paper", 3), ...rep("pole", 3), ...rep("normal", 4), "flag"], flag: true },
+  ];
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+  function weightedChoice(items, weights) {
+    let total = 0;
+    for (const w of weights) total += w;
+    let r = Math.random() * total;
+    for (let i = 0; i < items.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return items[i];
+    }
+    return items[items.length - 1];
+  }
+  function cellCenter(col, row) {
+    return [BOARD_X + col * CELL_W + CELL_W * 0.5, BOARD_Y + row * CELL_H + CELL_H * 0.5];
+  }
+  function colAt(x) { return Math.floor((x - BOARD_X) / CELL_W); }
+  function rowAt(y) { return Math.floor((y - BOARD_Y) / CELL_H); }
+  function inBoard(x, y) { return x >= BOARD_X && x < BOARD_RIGHT && y >= BOARD_Y && y < BOARD_BOTTOM; }
+  function inRect(x, y, r) { return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }
+
+  // ---------------- UI 区域常量 ----------------
+  const TRAY_RECT = { x: 12, y: 6, w: 916, h: 108 };
+  const SUN_PANEL = { x: 20, y: 14, w: 88, h: 92 };
+  const SEED_W = 74, SEED_H = 92, SEED_Y = 14, SEED_X0 = 118, SEED_GAP = 6;
+  const FOOD_PANEL = { x: 936, y: 8, w: 74, h: 104 };
+  const SHOVEL_RECT = { x: 1018, y: 8, w: 74, h: 104 };
+  const TOP_MENU_BTN = { x: 1100, y: 10, w: 88, h: 42 };
+  const SCORE_PANEL = { x: 1100, y: 58, w: 88, h: 54 };
+  const PROGRESS_RECT = { x: 888, y: 724, w: 288, h: 22 };
+
+  const MODE_BUTTONS = {
+    adventure: { x: 150, y: 330, w: 270, h: 216, title: "1. 冒险模式", desc: "12 波庭院攻防 · 十种经典植物" },
+    endless:   { x: 465, y: 316, w: 270, h: 230, title: "2. 无尽生存", desc: "尸潮逐波强化 · 挑战生存极限" },
+    conveyor:  { x: 780, y: 330, w: 270, h: 216, title: "3. 传送带关卡", desc: "无需阳光 · 传送带随机发卡作战" },
+  };
+  const PAUSE_RESUME_BTN  = { x: 450, y: 318, w: 300, h: 50 };
+  const PAUSE_MUTE_BTN    = { x: 450, y: 380, w: 300, h: 50 };
+  const PAUSE_RESTART_BTN = { x: 450, y: 442, w: 300, h: 50 };
+  const PAUSE_MENU_BTN    = { x: 450, y: 504, w: 300, h: 50 };
+  const RESTART_BTN = { x: 344, y: 488, w: 244, h: 60 };
+  const MENU_BTN    = { x: 612, y: 488, w: 244, h: 60 };
+
+  function seedRect(i) {
+    return { x: SEED_X0 + i * (SEED_W + SEED_GAP), y: SEED_Y, w: SEED_W, h: SEED_H };
+  }
+
+  // ---------------- 波次管理器 ----------------
+  function endlessWave(index) {
+    const pool = [["normal", 6]];
+    if (index >= 1) pool.push(["cone", 4]);
+    if (index >= 2) pool.push(["pole", 3]);
+    if (index >= 3) pool.push(["paper", 3]);
+    if (index >= 4) pool.push(["bucket", 4]);
+    const kinds = pool.map((p) => p[0]);
+    const weights = pool.map((p) => p[1]);
+    let count = 3 + Math.floor(index * 1.5);
+    const huge = index % 5 === 4;
+    if (huge) count = Math.floor(count * 1.5);
+    const zombies = [];
+    for (let i = 0; i < count; i++) zombies.push(weightedChoice(kinds, weights));
+    if (huge) zombies.push("flag");
+    if (index % 10 === 9) {
+      for (let i = 0; i < 1 + Math.floor(index / 20); i++) zombies.push("giant");
+    } else if (index >= 14 && index % 4 === 3) {
+      zombies.push("giant");
+    }
+    return { zombies, flag: huge || index % 10 === 9 };
+  }
+
+  class WaveManager {
+    constructor(mode) {
+      this.mode = mode;
+      this.endless = mode === "endless";
+      this.table = mode === "conveyor" ? CONVEYOR_WAVES : ADVENTURE_WAVES;
+      this.index = -1;
+      this.timer = 15.0;
+      this.queue = [];
+      this.spawnTimer = 0;
+      this.rest = 0;
+      this.spawned = 0;
+      this.current = { zombies: [] };
+      this.currentSize = 1;
+      this.finished = false;
+      this.total = this.endless ? 0 : this.table.reduce((s, w) => s + w.zombies.length, 0);
+      this.flagMarks = [];
+      if (!this.endless) {
+        let acc = 0;
+        for (const w of this.table) {
+          acc += w.zombies.length;
+          if (w.flag) this.flagMarks.push(acc / this.total);
+        }
+      }
+    }
+    get waveNumber() { return Math.max(1, this.index + 1); }
+    get waveCount() { return this.endless ? 0 : this.table.length; }
+    get hpMult() { return this.endless ? 1 + 0.05 * Math.max(0, this.index) : 1.0; }
+    get progress() {
+      if (this.endless) return this.index < 0 ? 0 : 1 - this.queue.length / Math.max(1, this.currentSize);
+      return Math.min(1, this.spawned / Math.max(1, this.total));
+    }
+    _wave(i) { return this.endless ? this.current : this.table[i]; }
+    update(dt, game) {
+      if (this.finished) return;
+      if (this.index < 0) {
+        this.timer -= dt;
+        if (this.timer <= 0) this._beginWave(game);
+        return;
+      }
+      if (this.queue.length) {
+        this.spawnTimer -= dt;
+        while (this.queue.length && this.spawnTimer <= 0) {
+          game.spawnZombie(this.queue.shift());
+          this.spawned++;
+          const base = this._wave(this.index).flag ? 1.1 : 2.4;
+          this.spawnTimer += base * rand(0.78, 1.22);
+        }
+        return;
+      }
+      if (!this.endless && this.index >= this.table.length - 1) {
+        if (game.liveZombies().length === 0) this.finished = true;
+        return;
+      }
+      this.rest -= dt;
+      if (this.rest <= 0) this._beginWave(game);
+    }
+    _beginWave(game) {
+      this.index++;
+      if (this.endless) this.current = endlessWave(this.index);
+      this.queue = shuffle(this._wave(this.index).zombies.slice());
+      this.currentSize = Math.max(1, this.queue.length);
+      this.spawnTimer = 0.25;
+      this.rest = 8.0;
+      if (this._wave(this.index).flag) {
+        const last = !this.endless && this.index === this.table.length - 1;
+        game.announce(last ? "最后一波！死守防线！" : "一大波僵尸正在接近！", last ? "#ff8060" : "#ffc460");
+        game.audio.play("wave", 0.85);
+      } else if (this.queue.includes("giant")) {
+        game.announce("警告：伽刚特尔巨人来袭！", "#ff966e");
+        game.audio.play("wave", 0.85);
+      } else {
+        game.audio.play("wave", 0.2);
+      }
+    }
+  }
+
+  // ---------------- 主游戏对象 ----------------
+  class Game {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext("2d");
+      this.audio = new window.PVZAudio();
+      this.bg = A.makeBackground();
+      this.menuBg = A.makeMenuBackdrop(drawWoodFrame, drawWell);
+      this.cardBg = makeCardBackdrop();
+      this.mouse = { x: 0, y: 0 };
+      this.time = 0;
+      this.menuTime = 0;
+      this.mode = "adventure";
+      this.state = "menu";
+      this.save = this._loadSave();
+      this.newRecord = false;
+      this.resetRound();
+    }
+
+    _loadSave() {
+      try {
+        const raw = localStorage.getItem("pvz_25d_save");
+        return raw ? JSON.parse(raw) : {};
+      } catch (_) { return {}; }
+    }
+    _writeSave() {
+      try { localStorage.setItem("pvz_25d_save", JSON.stringify(this.save)); } catch (_) {}
+    }
+    _recordEndless() {
+      const waves = Math.max(0, this.waves.index);
+      const bw = this.save.endlessWave || 0;
+      const bs = this.save.endlessScore || 0;
+      this.newRecord = waves > bw || (waves === bw && this.score > bs);
+      if (this.newRecord) {
+        this.save.endlessWave = waves;
+        this.save.endlessScore = this.score;
+        this._writeSave();
+      }
+    }
+
+    resetRound() {
+      const conv = this.mode === "conveyor";
+      this.sun = conv ? 0 : START_SUN;
+      this.food = 0;
+      this.score = 0;
+      this.newRecord = false;
+      this.grid = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+      this.plants = [];
+      this.zombies = [];
+      this.peas = [];
+      this.suns = [];
+      this.particles = [];
+      this.texts = [];
+      this.corpses = [];
+      this.fires = [];
+      this.mowers = Array.from({ length: ROWS }, (_, row) => ({
+        row, x: MOWER_X, y: A.laneCenter(row) + 30, state: "idle", t: 0,
+      }));
+      this.waves = new WaveManager(this.mode);
+      this.cooldowns = {};
+      for (const k of PLANT_ORDER) this.cooldowns[k] = 0;
+      this.belt = [];
+      this.beltTimer = 1.0;
+      this.selected = null;
+      this.selectedSlot = null;
+      this.dragging = false;
+      this.skySunTimer = 3.0;
+      this.winDelay = 0;
+      this.shake = 0;
+      this.sunPulse = 0;
+      this.announceText = "";
+      this.announceColor = "#fff";
+      this.announceTimer = 0;
+      this.announceMax = 1;
+      this.recentRows = [];
+    }
+
+    start(mode) {
+      if (mode) this.mode = mode;
+      this.resetRound();
+      if (this.mode === "conveyor") {
+        for (let i = 0; i < 3; i++) this.belt.push(this._rollBelt());
+      }
+      this.state = "playing";
+      this.announce(this.mode === "conveyor" ? "传送带已启动！拾取卡包部署防线！" : "准备种植植物！", "#e4f0ce");
+      this.audio.play("plant", 0.6);
+    }
+
+    toMenu() {
+      this.state = "menu";
+      this.menuTime = 0;
+      this.deselect();
+    }
+
+    cards() { return this.mode === "conveyor" ? this.belt : PLANT_ORDER; }
+    _rollBelt() {
+      const keys = PLANT_ORDER.filter((k) => PLANTS[k].belt > 0);
+      return weightedChoice(keys, keys.map((k) => PLANTS[k].belt));
+    }
+    deselect() { this.selected = null; this.selectedSlot = null; this.dragging = false; }
+
+    selectSeed(key, drag = false, slot = null) {
+      if (this.selected === key && this.selectedSlot === slot) this.deselect();
+      else { this.selected = key; this.selectedSlot = slot; this.dragging = drag; }
+    }
+
+    selectFood() {
+      if (this.selected === "food") this.deselect();
+      else if (this.food <= 0) { this.toast("还没有能量豆"); this.audio.play("error", 0.5); }
+      else { this.deselect(); this.selected = "food"; this.toast("点击一株植物喂食能量豆"); }
+    }
+
+    canPlace(col, row) {
+      if (this.grid[row][col] || !PLANTS[this.selected]) return false;
+      if (this.mode === "conveyor") return true;
+      const spec = PLANTS[this.selected];
+      return this.sun >= spec.cost && this.cooldowns[spec.key] <= 0;
+    }
+
+    tryPlant(col, row) {
+      if (!PLANTS[this.selected]) return false;
+      const spec = PLANTS[this.selected];
+      const belt = this.mode === "conveyor";
+      if (this.grid[row][col]) { this.toast("这格草坪已经种了植物"); this.audio.play("error", 0.5); return false; }
+      if (!belt) {
+        if (this.cooldowns[spec.key] > 0) { this.toast("种子还在装填冷却中"); this.audio.play("error", 0.5); return false; }
+        if (this.sun < spec.cost) { this.toast("阳光不足！"); this.audio.play("error", 0.5); return false; }
+      }
+      const [cx, cy] = cellCenter(col, row);
+      const plant = {
+        kind: spec.key, spec, col, row, cx, cy,
+        maxHp: spec.hp, hp: spec.hp, t: rand(0, 3), flash: 0, dead: false, boost: 0, sparkle: 0,
+        timer: spec.sunInt ? spec.sunInt * 0.55 : rand(0.15, 0.55),
+        pending: 0, pendingShots: 0,
+        fuse: spec.key === "cherrybomb" ? 1.1 : (spec.key === "jalapeno" ? 0.9 : 0),
+        arm: 0, armed: false, chew: 0,
+      };
+      this.grid[row][col] = plant;
+      this.plants.push(plant);
+      if (belt) {
+        if (this.selectedSlot != null && this.belt[this.selectedSlot] === spec.key) this.belt.splice(this.selectedSlot, 1);
+        else { const idx = this.belt.indexOf(spec.key); if (idx >= 0) this.belt.splice(idx, 1); }
+      } else {
+        this.sun -= spec.cost;
+        this.cooldowns[spec.key] = spec.cd;
+      }
+      this.deselect();
+      this.audio.play("plant", 0.75);
+      this.burst(cx, cy + 36, 8, "rgb(132,90,48)", 76, 2.6);
+      this.burst(cx, cy + 32, 5, "rgb(108,196,56)", 64, 2.2);
+      return true;
+    }
+
+    useShovel(col, row) {
+      const p = this.grid[row][col];
+      if (!p) { this.audio.play("error", 0.5); return; }
+      this.grid[row][col] = null;
+      p.dead = true;
+      this.burst(p.cx, p.cy + 22, 10, "rgb(134,92,48)", 90, 3);
+      this.audio.play("plant", 0.5);
+      this.deselect();
+    }
+
+    useFood(col, row) {
+      const p = this.grid[row][col];
+      if (!p || p.dead) { this.audio.play("error", 0.5); return; }
+      this.food--;
+      p.boost = BOOST_TIME;
+      if (p.kind === "sunflower") {
+        p.boost = 1.2;
+        for (let i = 0; i < 3; i++) this.spawnSunFromPlant(p);
+      } else if (p.kind === "wallnut") {
+        p.hp = p.maxHp;
+      } else if (p.kind === "cherrybomb" || p.kind === "jalapeno") {
+        p.fuse = Math.min(p.fuse, 0.05);
+      } else if (p.kind === "mine") {
+        p.arm = 1;
+      } else if (p.kind === "chomper") {
+        p.chew = Math.min(p.chew, 0.2);
+      }
+      this.audio.play("food", 0.8);
+      this.burst(p.cx, p.cy, 14, "rgb(150,255,170)", 120, 3);
+      this.addText("MAX!", p.cx, p.cy - 50, "#aaffbe", 24, 0.9, -48);
+      if (this.food <= 0) this.deselect();
+    }
+
+    collectSun(s) {
+      if (s.state === "collect" || s.state === "gone") return;
+      s.origin = [s.x, s.y];
+      s.state = "collect";
+      s.flyT = 0;
+      if (s.kind === "food") {
+        this.food = Math.min(FOOD_MAX, this.food + 1);
+        this.audio.play("food", 0.7);
+        this.burst(s.x, s.y, 10, "rgb(150,255,170)", 90, 3);
+        this.addText("+能量豆", s.x, s.y - 16, "#b4ffc4", 20, 0.9, -46);
+      } else {
+        this.sun += s.value;
+        this.sunPulse = 1;
+        this.audio.play("sun", 0.7);
+        this.burst(s.x, s.y, 10, "rgb(255,238,150)", 90, 3);
+        this.addText("+" + s.value, s.x, s.y - 16, "#fff0aa", 22, 0.8, -46);
+      }
+    }
+
+    spawnSunFromPlant(p) {
+      this.suns.push({
+        x: p.cx + rand(-10, 10), y: p.cy - 12, targetY: p.cy + 26, value: p.spec.sunAmt,
+        kind: "sun", state: "fall", t: rand(0, 6), life: SUN_LIFETIME, radius: 22,
+        flyT: 0, origin: [p.cx, p.cy], target: [64, 44],
+      });
+    }
+
+    spawnZombie(kind) {
+      const recent = this.recentRows.slice(-2);
+      const choices = [0, 1, 2, 3, 4].filter((r) => !recent.includes(r));
+      const row = choices.length ? choices[Math.floor(Math.random() * choices.length)] : Math.floor(Math.random() * 5);
+      this.recentRows.push(row);
+      const spec = ZOMBIES[kind];
+      const hm = this.waves.hpMult;
+      this.zombies.push({
+        kind, spec, row,
+        x: ZOMBIE_SPAWN_X + rand(0, 56), y: A.laneCenter(row) + 8,
+        maxHp: spec.hp * hm, hp: spec.hp * hm, rageHp: (spec.rageBelow || 0) * hm,
+        speed: spec.speed * rand(0.92, 1.08), t: rand(0, 10),
+        flash: 0, slow: 0, eating: false, dead: false, swallowed: false, raged: false,
+        pole: !!spec.jumper, jumping: false, jumpT: 0, jumpFrom: 0, jumpY: 0,
+        smashTimer: spec.smash ? spec.smashInt * 0.5 : 0,
+      });
+    }
+
+    damageZombie(z, amount, slow = false) {
+      if (z.dead) return;
+      z.hp -= amount;
+      z.flash = 1;
+      if (slow) z.slow = SLOW_DURATION;
+      if (z.hp <= 0) this.killZombie(z);
+      else if (!z.raged && z.rageHp && z.hp <= z.rageHp) {
+        z.raged = true;
+        this.burst(z.x - 20, z.y - 6, 10, "rgb(236,230,208)", 100, 2.6);
+        this.addText("!!", z.x, z.y - 70, "#ff7860", 28, 0.9, -40);
+        this.audio.play("wave", 0.25);
+      }
+    }
+
+    killZombie(z) {
+      if (z.dead) return;
+      z.dead = true;
+      this.score += z.spec.score;
+      if (!z.swallowed) {
+        this.burst(z.x, z.y - 4, 12, "rgb(136,158,108)", 140, 3);
+        this.corpses.push({ kind: z.kind, x: z.x, y: z.y + 40, raged: z.raged, row: z.row, t: 0, life: 0.72 });
+      }
+      this.addText("+" + z.spec.score, z.x, z.y - 46, "#ffec96", 18, 0.7, -40);
+      if (z.kind === "flag" || z.kind === "giant" || Math.random() < FOOD_DROP_CHANCE) {
+        const fx = Math.min(Math.max(z.x, BOARD_X + 20), BOARD_RIGHT - 20);
+        this.suns.push({
+          x: fx, y: z.y - 16, targetY: z.y + 28, value: 1, kind: "food",
+          state: "idle", t: rand(0, 6), life: 14, radius: 18, flyT: 0, origin: [fx, z.y], target: [973, 44],
+        });
+      }
+    }
+
+    explode(x, y, radius, damage, small = false) {
+      for (const z of this.zombies) {
+        if (z.dead) continue;
+        const dx = z.x - x, dy = z.y - y;
+        if (dx * dx + dy * dy <= radius * radius) this.damageZombie(z, damage);
+      }
+      this.audio.play("explode", small ? 0.7 : 1.0);
+      this.shake = Math.max(this.shake, small ? 0.28 : 0.5);
+      const cols = ["rgb(255,214,92)", "rgb(255,150,60)", "rgb(224,70,52)", "rgb(120,40,30)"];
+      for (let i = 0; i < (small ? 24 : 44); i++) {
+        const a = rand(0, 6.283), sp = rand(60, small ? 300 : 460);
+        this.particles.push({
+          x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          life: rand(0.3, 0.8), maxLife: 0.8, color: cols[i % 4], size: rand(2.5, 6), gravity: 260,
+        });
+      }
+      this.addText("BOOM!", x, y - 40, "#ffe296", small ? 24 : 30, 0.9, -50);
+    }
+
+    fireLane(row, x) {
+      this.fires.push({ row, x0: x - 20, front: x - 20, age: 0, hit: new Set(), dead: false });
+      this.audio.play("fire", 1.0);
+      this.shake = Math.max(this.shake, 0.3);
+      this.burst(x, A.laneCenter(row), 20, "rgb(255,170,60)", 200, 4);
+    }
+
+    burst(x, y, count, color, spread = 120, size = 3) {
+      for (let i = 0; i < count; i++) {
+        const a = rand(0, 6.283), sp = rand(20, spread);
+        const lf = rand(0.25, 0.6);
+        this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30, life: lf, maxLife: lf, color, size: size * rand(0.7, 1.3), gravity: 180 });
+      }
+    }
+
+    addText(text, x, y, color = "#fff", size = 20, life = 0.9, vy = -36) {
+      this.texts.push({ text, x, y, color, size, life, maxLife: life, vy });
+    }
+    toast(msg) { this.addText(msg, this.mouse.x || 600, Math.max(HUD_H + 28, (this.mouse.y || 300) - 26), "#ffd6aa", 18, 0.95, -24); }
+    announce(msg, color = "#fff") { this.announceText = msg; this.announceColor = color; this.announceMax = 3.0; this.announceTimer = 3.0; }
+    liveZombies() { return this.zombies.filter((z) => !z.dead); }
+    lose() {
+      if (this.state !== "playing") return;
+      this.state = "lost"; this.shake = 0.6; this.audio.play("lose", 1.0);
+      if (this.mode === "endless") this._recordEndless();
+    }
+    win() {
+      if (this.state !== "playing") return;
+      this.state = "won"; this.audio.play("win", 1.0);
+    }
+
+    // ---------------- 输入处理（兼容触屏与鼠标） ----------------
+    onPointerDown(x, y, button = 0) {
+      this.audio.unlock();
+      this.mouse = { x, y };
+
+      if (this.state === "menu") {
+        if (button === 0) {
+          for (const [mode, rect] of Object.entries(MODE_BUTTONS)) {
+            if (inRect(x, y, rect)) { this.start(mode); break; }
+          }
+        }
+        return;
+      }
+      if (this.state === "paused") {
+        if (button === 0) {
+          if (inRect(x, y, PAUSE_RESUME_BTN)) this.state = "playing";
+          else if (inRect(x, y, PAUSE_MUTE_BTN)) this.audio.toggleMute();
+          else if (inRect(x, y, PAUSE_RESTART_BTN)) this.start();
+          else if (inRect(x, y, PAUSE_MENU_BTN)) this.toMenu();
+        }
+        return;
+      }
+      if (this.state === "won" || this.state === "lost") {
+        if (button === 0) {
+          if (inRect(x, y, RESTART_BTN)) this.start();
+          else if (inRect(x, y, MENU_BTN)) this.toMenu();
+        }
+        return;
+      }
+      if (button === 2) { this.deselect(); return; }
+      if (button !== 0) return;
+
+      // 优先拾取阳光与能量豆（触屏放大判定半径）
+      for (let i = this.suns.length - 1; i >= 0; i--) {
+        const s = this.suns[i];
+        if (s.state === "gone" || s.state === "collect") continue;
+        const dx = x - s.x, dy = y - s.y;
+        if (dx * dx + dy * dy <= (s.radius + 18) * (s.radius + 18)) {
+          this.collectSun(s);
+          return;
+        }
+      }
+
+      if (y < HUD_H) {
+        const cards = this.cards();
+        for (let i = 0; i < cards.length; i++) {
+          if (inRect(x, y, seedRect(i))) { this.selectSeed(cards[i], true, i); return; }
+        }
+        if (inRect(x, y, SHOVEL_RECT)) {
+          if (this.selected === "shovel") this.deselect();
+          else { this.deselect(); this.selected = "shovel"; }
+        } else if (inRect(x, y, FOOD_PANEL)) {
+          this.selectFood();
+        } else if (inRect(x, y, TOP_MENU_BTN)) {
+          this.deselect(); this.state = "paused";
+        }
+        return;
+      }
+
+      if (inBoard(x, y) && this.selected) {
+        const col = colAt(x), row = rowAt(y);
+        if (this.selected === "shovel") this.useShovel(col, row);
+        else if (this.selected === "food") this.useFood(col, row);
+        else this.tryPlant(col, row);
+      } else if (this.selected && y >= BOARD_BOTTOM) {
+        this.deselect();
+      }
+    }
+
+    onPointerMove(x, y) { this.mouse = { x, y }; }
+
+    onPointerUp(x, y) {
+      this.mouse = { x, y };
+      if (this.state === "playing" && this.dragging && PLANTS[this.selected] && inBoard(x, y)) {
+        this.tryPlant(colAt(x), rowAt(y));
+      }
+      this.dragging = false;
+    }
+
+    onKeyDown(code) {
+      if (code === "KeyM") {
+        const m = this.audio.toggleMute();
+        this.toast(m ? "已静音" : "已开启声音");
+        return;
+      }
+      if (this.state === "menu") {
+        if (code === "Digit1" || code === "Enter" || code === "Space") this.start("adventure");
+        else if (code === "Digit2") this.start("endless");
+        else if (code === "Digit3") this.start("conveyor");
+        return;
+      }
+      if (code === "KeyR") { this.start(); return; }
+      if (code === "KeyQ") { this.toMenu(); return; }
+      if (this.state === "won" || this.state === "lost") {
+        if (code === "Enter" || code === "Space") this.start();
+        else if (code === "Escape") this.toMenu();
+        return;
+      }
+      if (code === "Space") { this.state = this.state === "playing" ? "paused" : "playing"; return; }
+      if (code === "Escape") {
+        if (this.state === "playing") { if (this.selected) this.deselect(); else this.state = "paused"; }
+        else if (this.state === "paused") this.state = "playing";
+        return;
+      }
+      if (this.state !== "playing") return;
+      if (code === "KeyF") { this.selectFood(); return; }
+      const keys = ["Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8","Digit9","Digit0"];
+      const idx = keys.indexOf(code);
+      if (idx >= 0 && idx < this.cards().length) this.selectSeed(this.cards()[idx], false, idx);
+    }
+
+    // ---------------- 每帧更新 ----------------
+    update(dt) {
+      this.time += dt;
+      this.sunPulse = Math.max(0, this.sunPulse - dt * 2.5);
+      this.shake = Math.max(0, this.shake - dt);
+      if (this.announceTimer > 0) this.announceTimer = Math.max(0, this.announceTimer - dt);
+
+      if (this.state === "menu") { this.menuTime += dt; return; }
+      if (this.state === "paused") return;
+      if (this.state === "won" || this.state === "lost") { this._updateEffects(dt); return; }
+
+      for (const k of PLANT_ORDER) {
+        if (this.cooldowns[k] > 0) this.cooldowns[k] = Math.max(0, this.cooldowns[k] - dt);
+      }
+      this.waves.update(dt, this);
+
+      if (this.mode === "conveyor") {
+        this.beltTimer -= dt;
+        if (this.beltTimer <= 0) {
+          this.beltTimer = BELT_INTERVAL;
+          if (this.belt.length < BELT_MAX) { this.belt.push(this._rollBelt()); this.audio.play("plant", 0.25); }
+        }
+      } else {
+        this.skySunTimer -= dt;
+        if (this.skySunTimer <= 0) {
+          this.skySunTimer = rand(6.5, 9.5);
+          const x = rand(BOARD_X + 34, BOARD_RIGHT - 34);
+          this.suns.push({
+            x, y: HUD_H + 8, targetY: rand(BOARD_Y + 70, BOARD_BOTTOM - 40), value: SUN_VALUE,
+            kind: "sun", state: "fall", t: rand(0, 6), life: SUN_LIFETIME, radius: 22,
+            flyT: 0, origin: [x, HUD_H + 8], target: [64, 44],
+          });
+        }
+      }
+
+      this._updatePlants(dt);
+      this._updateZombies(dt);
+      this._updatePeas(dt);
+      this._updateMowers(dt);
+      this._updateFires(dt);
+      this._updateSuns(dt);
+      this._updateEffects(dt);
+      this._cleanup();
+
+      for (const z of this.zombies) {
+        if (z.x < MOWER_TRIGGER_X) {
+          const m = this.mowers[z.row];
+          if (m.state === "idle") { m.state = "running"; m.t = 0; this.audio.play("mower", 0.8); }
+          else if (z.x < HOUSE_X) { this.lose(); return; }
+        }
+      }
+      if (this.waves.finished && this.liveZombies().length === 0) {
+        this.winDelay += dt;
+        if (this.winDelay >= 1.2) this.win();
+      }
+    }
+
+    _plantLanes(p) {
+      if (p.kind !== "threepeater") return [p.row];
+      const out = [];
+      for (const r of [p.row - 1, p.row, p.row + 1]) if (r >= 0 && r < ROWS) out.push(r);
+      return out;
+    }
+
+    _shootFrom(p) {
+      const snow = p.kind === "snowpea";
+      for (const row of this._plantLanes(p)) {
+        const y = A.laneCenter(row) - 16;
+        this.peas.push({ x: p.cx + 30, y, row, damage: p.spec.dmg, snow, t: 0, dead: false });
+        for (let i = 0; i < 3; i++) {
+          this.particles.push({
+            x: p.cx + 32, y, vx: rand(30, 90), vy: rand(-40, 40), life: 0.18, maxLife: 0.18,
+            color: snow ? "rgb(196,240,255)" : "rgb(148,232,86)", size: 2.2, gravity: 0,
+          });
+        }
+      }
+      this.audio.play("shoot", 0.5);
+    }
+
+    _updatePlants(dt) {
+      for (const p of this.plants) {
+        p.t += dt;
+        if (p.flash > 0) p.flash = Math.max(0, p.flash - dt * 4);
+        if (p.boost > 0) {
+          p.boost = Math.max(0, p.boost - dt);
+          p.sparkle -= dt;
+          if (p.sparkle <= 0) {
+            p.sparkle = 0.12;
+            this.particles.push({
+              x: p.cx + rand(-26, 26), y: p.cy + rand(10, 40), vx: rand(-10, 10), vy: rand(-70, -30),
+              life: 0.5, maxLife: 0.5, color: "rgb(150,255,170)", size: 2.6, gravity: 0,
+            });
+          }
+        }
+        if (p.dead) continue;
+
+        if (p.kind === "sunflower") {
+          p.timer -= dt;
+          if (p.timer <= 0) { p.timer = p.spec.sunInt; this.spawnSunFromPlant(p); }
+        } else if (p.spec.fire) {
+          if (p.pendingShots > 0) {
+            p.pending -= dt;
+            if (p.pending <= 0) { p.pendingShots--; this._shootFrom(p); p.pending = 0.14; }
+          }
+          p.timer -= dt;
+          const lanes = this._plantLanes(p);
+          const hasTarget = this.zombies.some((z) => !z.dead && lanes.includes(z.row) && z.x > p.cx - 16);
+          if (p.timer <= 0 && hasTarget) {
+            this._shootFrom(p);
+            const rate = p.boost > 0 ? 3.0 : 1.0;
+            p.timer = p.spec.fire / rate;
+            p.pendingShots = (p.spec.burst || 1) - 1;
+            p.pending = 0.14 / rate;
+          }
+          if (p.timer < -1) p.timer = -1;
+        } else if (p.kind === "cherrybomb") {
+          p.fuse -= dt;
+          if (p.fuse <= 0) { p.dead = true; this.explode(p.cx, p.cy, CHERRY_RADIUS, CHERRY_DAMAGE); }
+        } else if (p.kind === "jalapeno") {
+          p.fuse -= dt;
+          if (p.fuse <= 0) { p.dead = true; this.fireLane(p.row, p.cx); }
+        } else if (p.kind === "mine") {
+          if (!p.armed) {
+            p.arm = Math.min(1, p.arm + dt / MINE_ARM_TIME);
+            if (p.arm >= 1) {
+              p.armed = true;
+              this.burst(p.cx, p.cy + 28, 10, "rgb(170,120,80)", 90, 3);
+              this.audio.play("plant", 0.5);
+            }
+          } else {
+            for (const z of this.zombies) {
+              if (z.row === p.row && !z.dead && !z.jumping && z.x >= p.cx - 36 && z.x <= p.cx + 44) {
+                p.dead = true;
+                this.explode(p.cx, p.cy, MINE_RADIUS, MINE_DAMAGE, true);
+                break;
+              }
+            }
+          }
+        } else if (p.kind === "chomper") {
+          if (p.chew > 0) { p.chew = Math.max(0, p.chew - dt * (p.boost > 0 ? 3 : 1)); continue; }
+          let target = null;
+          for (const z of this.zombies) {
+            if (z.row === p.row && !z.dead && !z.jumping && z.x >= p.cx - 10 && z.x <= p.cx + CHOMP_RANGE) {
+              if (!target || z.x < target.x) target = z;
+            }
+          }
+          if (target) {
+            this.audio.play("chomp", 0.8);
+            if (target.spec.smash) {
+              this.damageZombie(target, CHOMP_VS_GIANT);
+              p.chew = 2.5;
+              this.burst(target.x - 10, target.y - 10, 8, "rgb(200,60,70)", 100, 3);
+            } else {
+              target.swallowed = true;
+              this.burst(target.x, target.y - 10, 12, "rgb(200,150,240)", 120, 3);
+              this.killZombie(target);
+              p.chew = CHOMP_TIME;
+            }
+          }
+        }
+      }
+    }
+
+    _damagePlant(p, amount) {
+      if (p.dead) return;
+      p.hp -= amount;
+      if (p.flash < 0.15) p.flash = 1;
+      if (p.hp <= 0) {
+        p.hp = 0; p.dead = true;
+        this.burst(p.cx, p.cy, 10, "rgb(108,188,62)", 90, 3);
+      }
+    }
+
+    _updateZombies(dt) {
+      for (const z of this.zombies) {
+        z.t += dt;
+        if (z.flash > 0) z.flash = Math.max(0, z.flash - dt * 4);
+        if (z.slow > 0) z.slow = Math.max(0, z.slow - dt);
+        if (z.dead) continue;
+        const factor = z.slow > 0 ? SLOW_FACTOR : 1.0;
+
+        if (z.jumping) {
+          z.jumpT += dt * factor;
+          const k = Math.min(1, z.jumpT / JUMP_TIME);
+          z.x = z.jumpFrom - JUMP_DIST * k;
+          z.jumpY = -Math.sin(Math.PI * k) * 52;
+          if (k >= 1) { z.jumping = false; z.pole = false; z.jumpY = 0; }
+          continue;
+        }
+
+        const col = colAt(z.x - 14);
+        const target = (col >= 0 && col < COLS && this.grid[z.row][col] && !this.grid[z.row][col].dead)
+          ? this.grid[z.row][col] : null;
+        if (target) {
+          if (z.pole) {
+            z.jumping = true; z.jumpT = 0; z.jumpFrom = z.x; z.eating = false;
+            this.audio.play("jump", 0.5);
+            continue;
+          }
+          z.eating = true;
+          if (z.spec.smash) {
+            z.smashTimer -= dt * factor;
+            if (z.smashTimer <= 0) {
+              z.smashTimer = z.spec.smashInt;
+              this._damagePlant(target, z.spec.smash);
+              this.shake = Math.max(this.shake, 0.22);
+              this.audio.play("hit", 0.7);
+              this.burst(target.cx, target.cy + 20, 10, "rgb(150,120,84)", 120, 3.2);
+            }
+          } else {
+            this._damagePlant(target, ZOMBIE_ATTACK_DPS * dt);
+          }
+        } else {
+          z.eating = false;
+          let sp = z.speed;
+          if (z.pole) sp = z.spec.runSpeed;
+          else if (z.raged) sp *= z.spec.rageSpeed;
+          z.x -= sp * factor * dt;
+        }
+      }
+    }
+
+    _updatePeas(dt) {
+      for (const pea of this.peas) {
+        pea.t += dt;
+        pea.x += PEA_SPEED * dt;
+        let target = null;
+        for (const z of this.zombies) {
+          if (z.dead || z.row !== pea.row) continue;
+          if (pea.x >= z.x - 28 && pea.x <= z.x + 34) {
+            if (!target || z.x < target.x) target = z;
+          }
+        }
+        if (target) {
+          this.damageZombie(target, pea.damage, pea.snow);
+          this.audio.play("hit", 0.35);
+          this.burst(pea.x + 6, pea.y, 6, pea.snow ? "rgb(180,236,255)" : "rgb(136,222,74)", 76, 2.6);
+          pea.dead = true;
+        } else if (pea.x > SCREEN_W + 30) {
+          pea.dead = true;
+        }
+      }
+    }
+
+    _updateMowers(dt) {
+      for (const m of this.mowers) {
+        m.t += dt;
+        if (m.state !== "running") continue;
+        m.x += 820 * dt;
+        for (const z of this.zombies) {
+          if (z.row === m.row && !z.dead && Math.abs(z.x - m.x) < 66) this.killZombie(z);
+        }
+        if (m.x > SCREEN_W + 80) m.state = "done";
+      }
+    }
+
+    _updateFires(dt) {
+      for (const f of this.fires) {
+        f.age += dt;
+        if (f.front < SCREEN_W + 80) {
+          f.front += 1500 * dt;
+          for (const z of this.zombies) {
+            if (z.row === f.row && !z.dead && !f.hit.has(z) && z.x <= f.front) {
+              f.hit.add(z);
+              this.damageZombie(z, FIRE_DAMAGE);
+              this.burst(z.x, z.y - 10, 10, "rgb(255,170,60)", 140, 3.2);
+            }
+          }
+        }
+        if (f.age > 1.3) f.dead = true;
+      }
+    }
+
+    _updateSuns(dt) {
+      for (const s of this.suns) {
+        s.t += dt;
+        if (s.state === "fall") {
+          s.y += SUN_FALL_SPEED * dt;
+          if (s.y >= s.targetY) { s.y = s.targetY; s.state = "idle"; }
+        } else if (s.state === "idle") {
+          s.life -= dt;
+          if (s.life <= 0) s.state = "gone";
+        } else if (s.state === "collect") {
+          s.flyT += dt / 0.32;
+          const k = Math.min(1, s.flyT), ease = 1 - Math.pow(1 - k, 3);
+          s.x = s.origin[0] + (s.target[0] - s.origin[0]) * ease;
+          s.y = s.origin[1] + (s.target[1] - s.origin[1]) * ease;
+          if (k >= 1) s.state = "gone";
+        }
+      }
+    }
+
+    _updateEffects(dt) {
+      for (const pt of this.particles) {
+        pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += pt.gravity * dt; pt.vx *= 0.99; pt.life -= dt;
+      }
+      for (const tx of this.texts) { tx.y += tx.vy * dt; tx.vy *= 0.94; tx.life -= dt; }
+      for (const c of this.corpses) { c.t += dt; c.life -= dt; }
+    }
+
+    _cleanup() {
+      for (const p of this.plants) if (p.dead && this.grid[p.row][p.col] === p) this.grid[p.row][p.col] = null;
+      this.plants = this.plants.filter((p) => !p.dead);
+      this.zombies = this.zombies.filter((z) => !z.dead);
+      this.peas = this.peas.filter((p) => !p.dead);
+      this.suns = this.suns.filter((s) => s.state !== "gone");
+      this.fires = this.fires.filter((f) => !f.dead);
+      this.particles = this.particles.filter((p) => p.life > 0);
+      this.texts = this.texts.filter((t) => t.life > 0);
+      this.corpses = this.corpses.filter((c) => c.life > 0);
+    }
+
+    // ---------------- 渲染 ----------------
+    draw() {
+      const ctx = this.ctx;
+      ctx.save();
+      if (this.shake > 0) {
+        ctx.translate(rand(-6, 6), rand(-6, 6));
+      }
+      if (this.state === "menu") {
+        this._drawMenu(ctx);
+      } else {
+        ctx.drawImage(this.bg, 0, 0);
+        this._drawWorld(ctx);
+        this._drawHud(ctx);
+        this._drawBottomBar(ctx);
+        if (this.state === "paused") this._drawPause(ctx);
+        else if (this.state === "won") this._drawEnd(ctx, true);
+        else if (this.state === "lost") this._drawEnd(ctx, false);
+      }
+      ctx.restore();
+    }
+
+    _drawWorld(ctx) {
+      for (const m of this.mowers) if (m.state !== "done") A.drawMower(ctx, m.x, m.y, m.state === "running", m.t);
+
+      for (let row = 0; row < ROWS; row++) {
+        for (const p of this.plants) {
+          if (p.row !== row) continue;
+          if (p.boost > 0) {
+            ctx.strokeStyle = "rgb(150,255,170)";
+            ctx.lineWidth = 2.5 + Math.sin(p.t * 9) * 1.2;
+            ctx.beginPath(); ctx.ellipse(p.cx, p.cy + 43, 36, 11, 0, 0, Math.PI * 2); ctx.stroke();
+          }
+          const aux = p.kind === "mine" ? (p.armed ? 1 : p.arm) : (p.kind === "chomper" && p.chew > 0 ? 1 : 0);
+          A.drawPlant(ctx, p.kind, p.cx, p.cy, p.t, p.hp / p.maxHp, p.flash, true, aux);
+          if (p.hp < p.maxHp) {
+            const ratio = p.hp / p.maxHp;
+            A.fillRR(ctx, p.cx - 20, p.cy + 47, 40, 4, 2, "rgb(52,40,26)");
+            A.fillRR(ctx, p.cx - 20, p.cy + 47, Math.max(1, 40 * ratio), 4, 2,
+              ratio > 0.5 ? "rgb(96,196,72)" : (ratio > 0.25 ? "rgb(255,214,92)" : "rgb(206,66,54)"));
+          }
+        }
+        for (const c of this.corpses) {
+          if (c.row !== row) continue;
+          const k = Math.min(1, c.t / 0.45);
+          const ang = (Math.PI * 0.48) * (1 - (1 - k) * (1 - k));
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, Math.min(1, c.life / 0.4));
+          ctx.translate(c.x, c.y);
+          ctx.rotate(ang);
+          A.drawZombie(ctx, 0, -40, c.kind, 0.3, false, false, 0, 1, c.raged, false, 0, 0, false);
+          ctx.restore();
+        }
+        for (const z of this.zombies) {
+          if (z.row !== row) continue;
+          const sp = z.spec.smash ? 1 - Math.max(0, z.smashTimer) / z.spec.smashInt : 0;
+          A.drawZombie(ctx, z.x, z.y, z.kind, z.t, z.eating, z.slow > 0, z.flash, Math.max(0, z.hp / z.maxHp), z.raged, z.pole, z.jumpY, sp);
+        }
+      }
+
+      // 火爆辣椒烈焰
+      for (const f of this.fires) {
+        const baseY = A.laneCenter(f.row) + 38;
+        let x = f.x0, i = 0;
+        while (x < Math.min(f.front, SCREEN_W + 20)) {
+          const local = f.age - (x - f.x0) / 1500;
+          if (local >= 0) {
+            const fade = Math.max(0, 1 - local / 0.95);
+            const h = (34 + 22 * (0.5 + 0.5 * Math.sin(f.age * 24 + i * 1.7))) * fade;
+            if (h > 3) {
+              const w = 15 * (0.4 + 0.6 * fade), sw = Math.sin(f.age * 18 + i) * 4;
+              A.drawPoly(ctx, [[x - w, baseY], [x - w * 0.5 + sw * 0.3, baseY - h * 0.55], [x + sw, baseY - h], [x + w * 0.5, baseY - h * 0.5], [x + w, baseY]], "rgb(255,120,36)");
+              A.drawPoly(ctx, [[x - w * 0.55, baseY], [x + sw * 0.7, baseY - h * 0.68], [x + w * 0.55, baseY]], "rgb(255,214,92)");
+            }
+          }
+          x += 24; i++;
+        }
+      }
+
+      for (const pea of this.peas) A.drawPea(ctx, pea.x, pea.y, pea.t, pea.snow);
+      for (const s of this.suns) {
+        if (s.state === "gone") continue;
+        if (s.state === "idle" && s.life < 2 && Math.floor(s.life * 6) % 2 === 0) continue;
+        const sc = s.state === "collect" ? Math.max(0.25, 1 - s.flyT * 0.55) : 1;
+        if (s.kind === "food") A.drawFoodIcon(ctx, s.x, s.y + (s.state === "idle" ? Math.sin(s.t * 3) * 2 : 0), s.radius * sc, s.t);
+        else A.drawSun(ctx, s.x, s.y, s.t, s.radius, sc);
+      }
+
+      this._drawPlacement(ctx);
+      for (const pt of this.particles) {
+        const k = Math.max(0, pt.life / pt.maxLife);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, Math.max(1, pt.size * (0.4 + 0.6 * k)), 0, Math.PI * 2);
+        ctx.fillStyle = pt.color;
+        ctx.fill();
+      }
+      for (const tx of this.texts) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, (tx.life / tx.maxLife) * 1.4));
+        drawText(ctx, tx.text, tx.x, tx.y, tx.size, tx.color, "center", true, 3, "rgba(24,18,12,0.85)");
+        ctx.restore();
+      }
+      if (this.announceTimer > 0 && this.announceText) {
+        const fi = Math.min(1, (this.announceMax - this.announceTimer) / 0.22);
+        const fo = Math.min(1, this.announceTimer / 0.55);
+        ctx.save();
+        ctx.globalAlpha = Math.min(fi, fo);
+        const cy = BOARD_Y + BOARD_H * 0.5 - 20;
+        A.fillRR(ctx, BOARD_X + 120, cy - 36, BOARD_W - 240, 72, 14, "rgba(18,28,12,0.58)");
+        drawText(ctx, this.announceText, BOARD_X + BOARD_W * 0.5, cy, 40, this.announceColor, "center", true, 6, "rgb(36,14,10)");
+        ctx.restore();
+      }
+    }
+
+    _drawPlacement(ctx) {
+      if (this.state !== "playing" || !this.selected || !inBoard(this.mouse.x, this.mouse.y)) return;
+      const col = colAt(this.mouse.x), row = rowAt(this.mouse.y);
+      const x = BOARD_X + col * CELL_W, y = BOARD_Y + row * CELL_H;
+      if (this.selected === "shovel" || this.selected === "food") {
+        if (this.grid[row][col]) {
+          const sh = this.selected === "shovel";
+          A.fillRR(ctx, x + 3, y + 3, CELL_W - 6, CELL_H - 6, 8, sh ? "rgba(255,120,90,0.22)" : "rgba(120,255,150,0.22)",
+            sh ? "rgb(255,154,120)" : "rgb(140,255,170)", 3);
+        }
+        return;
+      }
+      const valid = this.canPlace(col, row);
+      if (valid) {
+        ctx.fillStyle = "rgba(220,255,180,0.08)";
+        ctx.fillRect(BOARD_X, y, BOARD_W, CELL_H);
+        ctx.fillRect(x, BOARD_Y, CELL_W, BOARD_H);
+      }
+      ctx.fillStyle = valid ? "rgba(240,255,210,0.2)" : "rgba(230,84,72,0.22)";
+      ctx.fillRect(x, y, CELL_W, CELL_H);
+      ctx.save();
+      ctx.globalAlpha = valid ? 0.62 : 0.34;
+      A.drawPlant(ctx, this.selected, x + CELL_W * 0.5, y + CELL_H * 0.5, 0, 1, 0, false, 1);
+      ctx.restore();
+    }
+
+    _drawHud(ctx) {
+      drawWoodFrame(ctx, TRAY_RECT.x, TRAY_RECT.y, TRAY_RECT.w, TRAY_RECT.h, 12, true);
+      drawWell(ctx, SUN_PANEL.x, SUN_PANEL.y, SUN_PANEL.w, SUN_PANEL.h, 9, "rgb(52,32,18)");
+      if (this.mode === "conveyor") {
+        drawBeltLogo(ctx, SUN_PANEL.x + SUN_PANEL.w * 0.5, SUN_PANEL.y + 34, this.time);
+        A.fillRR(ctx, SUN_PANEL.x + 5, SUN_PANEL.y + SUN_PANEL.h - 29, SUN_PANEL.w - 10, 23, 7, "rgb(238,226,192)", "rgb(72,46,24)", 2);
+        drawText(ctx, "传送带", SUN_PANEL.x + SUN_PANEL.w * 0.5, SUN_PANEL.y + SUN_PANEL.h - 17, 13, "rgb(54,34,14)", "center", true);
+      } else {
+        const pulse = 1 + 0.18 * Math.max(0, this.sunPulse);
+        A.drawSun(ctx, SUN_PANEL.x + SUN_PANEL.w * 0.5, SUN_PANEL.y + 32, this.time, 18, pulse);
+        A.fillRR(ctx, SUN_PANEL.x + 5, SUN_PANEL.y + SUN_PANEL.h - 30, SUN_PANEL.w - 10, 25, 8, "rgb(248,238,204)", "rgb(78,50,24)", 2);
+        drawText(ctx, String(this.sun), SUN_PANEL.x + SUN_PANEL.w * 0.5, SUN_PANEL.y + SUN_PANEL.h - 17, 19, "rgb(54,34,14)", "center", true);
+      }
+
+      const wellX = SEED_X0 - 4, wellW = 10 * SEED_W + 9 * SEED_GAP + 8;
+      if (this.mode === "conveyor") {
+        A.fillRR(ctx, wellX, SEED_Y - 3, wellW, SEED_H + 6, 10, "rgb(36,38,44)", "rgb(22,24,28)", 3);
+        const off = (this.time * 42) % 20;
+        for (let x = wellX + 8 - off; x < wellX + wellW - 6; x += 20) {
+          if (x >= wellX + 4) A.drawLine(ctx, x, SEED_Y + 1, x - 4, SEED_Y + SEED_H - 1, "rgb(62,66,74)", 3);
+        }
+      } else {
+        drawWell(ctx, wellX, SEED_Y - 3, wellW, SEED_H + 6, 8, "rgb(44,26,14)");
+        for (let i = 0; i < 10; i++) {
+          const sr = seedRect(i);
+          A.fillRR(ctx, sr.x, sr.y, sr.w, sr.h, 6, "rgb(34,20,10)");
+        }
+      }
+
+      const cards = this.cards();
+      for (let i = 0; i < cards.length; i++) {
+        const key = cards[i], spec = PLANTS[key], r = seedRect(i);
+        const free = this.mode === "conveyor";
+        const cd = free ? 0 : this.cooldowns[key];
+        const ratio = (!free && spec.cd > 0) ? cd / spec.cd : 0;
+        const affordable = free || this.sun >= spec.cost;
+        const selected = free ? (this.selected === key && this.selectedSlot === i) : (this.selected === key);
+        const hovered = inRect(this.mouse.x, this.mouse.y, r);
+        const ry = r.y + (selected ? -4 : (hovered && affordable ? -1 : 0));
+
+        A.fillRR(ctx, r.x, ry + 2, r.w, r.h, 7, "rgb(24,18,10)");
+        A.fillRR(ctx, r.x, ry, r.w, r.h, 7, affordable ? "rgb(154,182,118)" : "rgb(112,122,98)");
+        ctx.drawImage(this.cardBg, r.x + 4, ry + 4);
+        A.fillRR(ctx, r.x + 4, ry + 4, r.w - 8, r.h - 27, 4, null, "rgb(68,92,48)", 1);
+        const ic = A.getPlantIcon(key);
+        ctx.drawImage(ic, r.x + r.w * 0.5 - 32, ry + 4, 64, 64);
+        drawText(ctx, i === 9 ? "0" : String(i + 1), r.x + 8, ry + 13, 11, "rgb(48,72,38)", "left", true);
+
+        const py = ry + r.h - 22;
+        A.fillRR(ctx, r.x + 4, py, r.w - 8, 18, 4, affordable ? "rgb(248,240,210)" : "rgb(186,178,156)", "rgb(96,76,46)", 1);
+        if (free) {
+          drawText(ctx, spec.name.slice(0, 4), r.x + r.w * 0.5, py + 9.5, 12, "rgb(48,34,16)", "center", true);
+        } else {
+          drawText(ctx, String(spec.cost), r.x + 11, py + 9.5, 14, affordable ? "rgb(42,28,12)" : "rgb(138,36,28)", "left", true);
+          A.drawSun(ctx, r.x + r.w - 15, py + 9, 0.2, 5.8);
+        }
+
+        if (!affordable && ratio <= 0) {
+          A.fillRR(ctx, r.x, ry, r.w, r.h, 7, "rgba(14,16,12,0.38)");
+        }
+        if (ratio > 0) {
+          A.fillRR(ctx, r.x, ry, r.w, r.h, 7, "rgba(12,14,12,0.34)");
+          const ch = Math.max(1, r.h * Math.min(1, ratio));
+          ctx.fillStyle = "rgba(8,10,8,0.58)";
+          ctx.fillRect(r.x + 1, ry + 1, r.w - 2, ch);
+          A.drawLine(ctx, r.x + 2, ry + ch, r.x + r.w - 2, ry + ch, "rgb(214,236,172)", 1.2);
+          drawText(ctx, String(Math.ceil(cd)), r.x + r.w * 0.5, ry + 34, 19, "#fff", "center", true, 3, "rgb(20,24,18)");
+        }
+        A.fillRR(ctx, r.x, ry, r.w, r.h, 7, null,
+          selected ? "rgb(255,214,92)" : (hovered && affordable ? "rgb(255,246,192)" : "rgb(58,46,28)"),
+          selected ? 3 : 2);
+      }
+
+      // 能量豆木槽
+      const fSel = this.selected === "food", fHov = inRect(this.mouse.x, this.mouse.y, FOOD_PANEL);
+      const fy = FOOD_PANEL.y + (fSel ? -3 : 0);
+      drawWoodFrame(ctx, FOOD_PANEL.x, fy, FOOD_PANEL.w, FOOD_PANEL.h, 11, false);
+      drawWell(ctx, FOOD_PANEL.x + 8, fy + 8, FOOD_PANEL.w - 16, 56, 8, "rgb(24,48,26)");
+      if (fSel || fHov) A.fillRR(ctx, FOOD_PANEL.x, fy, FOOD_PANEL.w, FOOD_PANEL.h, 11, null, fSel ? "rgb(255,214,92)" : "rgb(178,246,162)", 3);
+      A.drawFoodIcon(ctx, FOOD_PANEL.x + FOOD_PANEL.w * 0.5, fy + 36, 15, this.time);
+      for (let i = 0; i < FOOD_MAX; i++) {
+        const px = FOOD_PANEL.x + FOOD_PANEL.w * 0.5 + (i - 1) * 17, py = fy + FOOD_PANEL.h - 26;
+        ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fillStyle = "rgb(32,22,12)"; ctx.fill();
+        ctx.beginPath(); ctx.arc(px, py, 4.4, 0, Math.PI * 2); ctx.fillStyle = i < this.food ? "rgb(74,226,98)" : "rgb(58,44,30)"; ctx.fill();
+      }
+      drawText(ctx, "能量豆", FOOD_PANEL.x + FOOD_PANEL.w * 0.5, fy + FOOD_PANEL.h - 10, 12, "rgb(238,220,184)", "center", true);
+
+      // 铁铲木槽
+      const sSel = this.selected === "shovel", sHov = inRect(this.mouse.x, this.mouse.y, SHOVEL_RECT);
+      const sy = SHOVEL_RECT.y + (sSel ? -3 : 0);
+      drawWoodFrame(ctx, SHOVEL_RECT.x, sy, SHOVEL_RECT.w, SHOVEL_RECT.h, 11, false);
+      drawWell(ctx, SHOVEL_RECT.x + 8, sy + 8, SHOVEL_RECT.w - 16, 66, 20, "rgb(48,30,16)");
+      if (sSel || sHov) A.fillRR(ctx, SHOVEL_RECT.x, sy, SHOVEL_RECT.w, SHOVEL_RECT.h, 11, null, sSel ? "rgb(255,214,92)" : "rgb(255,238,186)", 3);
+      if (!sSel) A.drawShovelIcon(ctx, SHOVEL_RECT.x + SHOVEL_RECT.w * 0.5, sy + 42, 0.96);
+      drawText(ctx, "铁铲", SHOVEL_RECT.x + SHOVEL_RECT.w * 0.5, sy + SHOVEL_RECT.h - 12, 13, "rgb(238,220,184)", "center", true);
+
+      // 菜单按钮 & 得分牌
+      drawButton(ctx, TOP_MENU_BTN, "菜单", inRect(this.mouse.x, this.mouse.y, TOP_MENU_BTN), 17, "stone");
+      drawWoodFrame(ctx, SCORE_PANEL.x, SCORE_PANEL.y, SCORE_PANEL.w, SCORE_PANEL.h, 10, false);
+      drawWell(ctx, SCORE_PANEL.x + 6, SCORE_PANEL.y + 6, SCORE_PANEL.w - 12, SCORE_PANEL.h - 12, 6, "rgb(44,26,14)");
+      drawText(ctx, "得分", SCORE_PANEL.x + SCORE_PANEL.w * 0.5, SCORE_PANEL.y + 17, 11, "rgb(206,182,142)", "center", true);
+      drawText(ctx, String(this.score), SCORE_PANEL.x + SCORE_PANEL.w * 0.5, SCORE_PANEL.y + 36, 17, "rgb(255,214,92)", "center", true);
+    }
+
+    _drawBottomBar(ctx) {
+      const y = SCREEN_H - 25;
+      let key = this.selected;
+      if (!key) {
+        const cards = this.cards();
+        for (let i = 0; i < cards.length; i++) if (inRect(this.mouse.x, this.mouse.y, seedRect(i))) key = cards[i];
+        if (inRect(this.mouse.x, this.mouse.y, SHOVEL_RECT)) key = "shovel";
+        if (inRect(this.mouse.x, this.mouse.y, FOOD_PANEL)) key = "food";
+      }
+      let txt = "点击收集阳光 · 选卡种植物 · 右键取消   |   点击右上角「菜单」可暂停或静音";
+      if (key && PLANTS[key]) {
+        const sp = PLANTS[key];
+        txt = `${sp.name}${this.mode === "conveyor" ? "" : ` · ${sp.cost} 阳光`}  —  ${sp.desc}`;
+      } else if (key === "shovel") txt = "铁铲  —  铲除一株已种下的植物";
+      else if (key === "food") txt = "能量豆  —  喂给任意植物，激发潜能大招";
+      drawText(ctx, txt, 22, y, 15, "rgb(222,236,208)", "left", false, 0, null);
+
+      // 右下角原版自右向左推进旗帜进度条
+      const pr = PROGRESS_RECT, w = this.waves;
+      const wLabel = w.endless ? `无尽 · 第 ${w.waveNumber} 波` : `第 ${w.waveNumber} / ${w.waveCount} 波`;
+      drawText(ctx, wLabel, pr.x - 14, pr.y + pr.h * 0.5, 16, "rgb(238,232,198)", "right", true);
+
+      A.fillRR(ctx, pr.x, pr.y + 2, pr.w, pr.h, 11, "rgb(22,32,16)");
+      A.fillRR(ctx, pr.x, pr.y, pr.w, pr.h, 11, "rgb(88,104,68)", "rgb(42,54,30)", 2);
+      const ix = pr.x + 4, iy = pr.y + 4, iw = pr.w - 8, ih = pr.h - 8;
+      A.fillRR(ctx, ix, iy, iw, ih, 7, "rgb(32,42,24)");
+      const fw = Math.round(iw * w.progress);
+      if (fw > 0) {
+        A.fillRR(ctx, ix + iw - fw, iy, fw, ih, 7, "rgb(124,204,58)");
+        A.fillRR(ctx, ix + iw - fw, iy + 1, fw, 4, 2, "rgb(186,242,118)");
+      }
+      for (const mark of w.flagMarks) {
+        if (mark >= 0.999) continue;
+        const fx = ix + iw - iw * mark;
+        const lift = w.progress >= mark ? 5 : 0;
+        A.drawLine(ctx, fx, iy + ih + 2, fx, iy - 10 - lift, "rgb(214,196,152)", 2);
+        A.drawPoly(ctx, [[fx, iy - 10 - lift], [fx - 11, iy - 6 - lift], [fx, iy - 2 - lift]], "rgb(224,56,46)", "rgb(112,22,18)", 1);
+      }
+      const hx = pr.x + 2, hy = pr.y + pr.h * 0.5;
+      A.fillRR(ctx, hx - 7, hy - 3, 13, 10, 1, "rgb(232,216,184)");
+      A.drawPoly(ctx, [[hx - 9, hy - 2], [hx, hy - 10], [hx + 8, hy - 2]], "rgb(192,68,46)", "rgb(78,28,18)", 1);
+      A.drawZombieHead(ctx, Math.max(ix + 8, ix + iw - fw), iy + ih * 0.5, 9.5);
+
+      // 手持跟随图标
+      if (this.state === "playing" && this.selected && (this.mouse.y >= HUD_H || this.dragging)) {
+        if (this.selected === "shovel") A.drawShovelIcon(ctx, this.mouse.x + 10, this.mouse.y - 10, 1.05);
+        else if (this.selected === "food") A.drawFoodIcon(ctx, this.mouse.x, this.mouse.y, 17, this.time);
+        else if (PLANTS[this.selected]) {
+          ctx.save(); ctx.globalAlpha = 0.82;
+          A.drawPlant(ctx, this.selected, this.mouse.x, this.mouse.y - 6, 0, 1, 0, false, 1);
+          ctx.restore();
+        }
+      }
+    }
+
+    _drawMenu(ctx) {
+      ctx.drawImage(this.menuBg, 0, 0);
+      const t = this.menuTime;
+      drawText(ctx, "植物大战僵尸", 600, 104, 64, "rgb(255,220,72)", "center", true, 8, "rgb(62,34,12)");
+      A.fillRR(ctx, 410, 154, 380, 34, 10, "rgb(46,98,34)", "rgb(146,212,92)", 2);
+      drawText(ctx, "经典庭院防线 · 2.5D 触屏版", 600, 171, 17, "rgb(242,252,224)", "center", true);
+      drawText(ctx, "守卫前院草坪，绝不能让僵尸闯进家门！", 600, 258, 21, "rgb(250,248,228)", "center", true, 4, "rgb(26,48,22)");
+
+      for (const [mode, rect] of Object.entries(MODE_BUTTONS)) {
+        drawTombstone(ctx, rect, mode, inRect(this.mouse.x, this.mouse.y, rect), t, this.save);
+      }
+      A.drawPlant(ctx, "sunflower", 72, 512, t * 0.95);
+      A.drawPlant(ctx, "peashooter", 118, 622, t * 1.1);
+      A.drawPlant(ctx, "wallnut", 232, 648, t * 0.8);
+      A.drawPlant(ctx, "chomper", 346, 656, t * 1.05);
+      A.drawSun(ctx, 152, 466 + Math.sin(t * 2.2) * 5, t, 19);
+
+      A.drawZombie(ctx, 1118, 496, "flag", t * 0.9);
+      A.drawZombie(ctx, 1068, 632, "cone", t * 1.05);
+      A.drawZombie(ctx, 948, 650, "paper", t * 0.85);
+
+      A.fillRR(ctx, 270, 694, 660, 52, 10, "rgba(16,34,14,0.68)", "rgb(96,146,68)", 2);
+      drawText(ctx, "点击阳光收集 · 选卡或拖拽种植物 · 点击能量豆释放大招", 600, 711, 14, "rgb(226,242,212)", "center");
+      drawText(ctx, "手机横握自动满屏畅玩 · 电脑支持 1~0 选卡 / F 能量豆 / 空格 暂停", 600, 732, 13, "rgb(186,214,172)", "center");
+    }
+
+    _drawPause(ctx) {
+      const box = { x: 360, y: 176, w: 480, h: 404 };
+      const { header, well } = drawStoneDialog(ctx, box);
+      drawText(ctx, "游戏暂停", header.x + header.w * 0.5, header.y + header.h * 0.5, 24, "rgb(255,214,92)", "center", true, 3, "rgb(36,20,8)");
+      drawText(ctx, "点击按钮继续或调整声音", well.x + well.w * 0.5, well.y + 42, 18, "rgb(226,236,244)", "center");
+      drawButton(ctx, PAUSE_RESUME_BTN, "继续游戏", inRect(this.mouse.x, this.mouse.y, PAUSE_RESUME_BTN), 21, "green");
+      drawButton(ctx, PAUSE_MUTE_BTN, this.audio.muted ? "音效：已静音（点此开启）" : "音效：已开启（点此静音）",
+        inRect(this.mouse.x, this.mouse.y, PAUSE_MUTE_BTN), 19, "stone");
+      drawButton(ctx, PAUSE_RESTART_BTN, "再玩一次", inRect(this.mouse.x, this.mouse.y, PAUSE_RESTART_BTN), 21, "stone");
+      drawButton(ctx, PAUSE_MENU_BTN, "返回主菜单", inRect(this.mouse.x, this.mouse.y, PAUSE_MENU_BTN), 21, "stone");
+    }
+
+    _drawEnd(ctx, victory) {
+      const box = { x: 306, y: 184, w: 588, h: 396 };
+      const { header, well } = drawStoneDialog(ctx, box);
+      drawText(ctx, victory ? "胜利凯旋" : "防线失守", header.x + header.w * 0.5, header.y + header.h * 0.5, 22,
+        victory ? "rgb(255,214,92)" : "rgb(255,138,122)", "center", true, 3, "rgb(36,20,8)");
+      if (victory) A.drawSun(ctx, well.x + well.w * 0.5, well.y + 52, this.time, 22);
+      else A.drawZombieHead(ctx, well.x + well.w * 0.5, well.y + 52, 22);
+
+      drawText(ctx, victory ? "关卡胜利！" : "僵尸吃掉了你的脑子！", well.x + well.w * 0.5, well.y + 112, 36,
+        victory ? "rgb(255,214,92)" : "rgb(255,122,104)", "center", true, 5, "rgb(24,16,14)");
+      const sub = this.waves.endless ? `你在尸潮中坚守了 ${Math.max(0, this.waves.index)} 波`
+        : (victory ? "你成功守住了庭院，僵尸大军溃不成军！" : "防线失守了，重整旗鼓再来一局吧。");
+      drawText(ctx, sub, well.x + well.w * 0.5, well.y + 158, 18, "rgb(226,234,240)", "center");
+
+      const sx = well.x + 56, sy = well.y + 186, sw = well.w - 112;
+      A.fillRR(ctx, sx, sy, sw, 74, 10, "rgb(30,36,44)", "rgb(78,88,104)", 2);
+      drawText(ctx, `得分 ${this.score}`, sx + sw * 0.5, sy + 26, 23, "rgb(198,242,164)", "center", true);
+      if (this.waves.endless) {
+        drawText(ctx, this.newRecord ? "刷新最高纪录！" : `最高纪录：第 ${this.save.endlessWave || 0} 波 · ${this.save.endlessScore || 0} 分`,
+          sx + sw * 0.5, sy + 54, this.newRecord ? 18 : 15, this.newRecord ? "rgb(255,214,92)" : "rgb(176,192,204)", "center", true);
+      } else {
+        drawText(ctx, `第 ${this.waves.waveNumber} / ${this.waves.waveCount} 波`, sx + sw * 0.5, sy + 54, 16, "rgb(176,192,204)", "center");
+      }
+      drawButton(ctx, RESTART_BTN, "再玩一次", inRect(this.mouse.x, this.mouse.y, RESTART_BTN), 22, "green");
+      drawButton(ctx, MENU_BTN, "返回主菜单", inRect(this.mouse.x, this.mouse.y, MENU_BTN), 22, "stone");
+    }
+  }
+
+  // ---------------- 公共 UI 绘制工具 ----------------
+  function drawText(ctx, text, x, y, size, color, align = "center", bold = false, strokeW = 0, strokeColor = null) {
+    ctx.save();
+    ctx.font = `${bold ? "700 " : ""}${size}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = align;
+    ctx.textBaseline = "middle";
+    if (strokeW > 0 && strokeColor) {
+      ctx.lineWidth = strokeW;
+      ctx.strokeStyle = strokeColor;
+      ctx.lineJoin = "round";
+      ctx.strokeText(text, x, y);
+    }
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
+  function drawWoodFrame(ctx, x, y, w, h, r, rivets) {
+    A.fillRR(ctx, x + 2, y + 5, w, h, r, "rgba(12,18,10,0.38)");
+    A.fillRR(ctx, x, y, w, h, r, "rgb(44,26,14)");
+    A.vgrad(ctx, x + 3, y + 3, w - 6, h - 6, "rgb(132,88,50)", "rgb(96,62,34)");
+    for (let ly = y + 9; ly < y + h - 6; ly += 11) {
+      A.drawLine(ctx, x + 6, ly, x + w - 6, ly, "rgb(84,52,28)", 1);
+      A.drawLine(ctx, x + 8, ly + 1, x + w - 8, ly + 1, "rgb(144,98,58)", 1);
+    }
+    A.drawLine(ctx, x + 8, y + 4, x + w - 8, y + 4, "rgb(176,128,78)", 2);
+    A.fillRR(ctx, x, y, w, h, r, null, "rgb(48,28,14)", 3);
+    if (rivets) {
+      for (const rx of [x + 8, x + w - 8]) {
+        for (const ry of [y + 8, y + h - 8]) {
+          ctx.beginPath(); ctx.arc(rx, ry, 3.2, 0, Math.PI * 2); ctx.fillStyle = "rgb(186,152,96)"; ctx.fill();
+          ctx.beginPath(); ctx.arc(rx - 1, ry - 1, 1.2, 0, Math.PI * 2); ctx.fillStyle = "rgb(238,216,158)"; ctx.fill();
+        }
+      }
+    }
+  }
+
+  function drawWell(ctx, x, y, w, h, r, fill) {
+    A.fillRR(ctx, x, y, w, h, r, fill, "rgb(28,16,8)", 2);
+  }
+
+  function drawButton(ctx, rect, label, hovered, size = 22, tone = "green") {
+    const ry = rect.y + (hovered ? -2 : 0);
+    A.fillRR(ctx, rect.x + 2, ry + 5, rect.w, rect.h, 14, "rgba(8,12,10,0.45)");
+    const [topC, botC, edgeC, hiC] = tone === "stone"
+      ? [hovered ? "rgb(138,148,168)" : "rgb(112,122,140)", hovered ? "rgb(86,94,112)" : "rgb(70,78,94)", "rgb(38,42,54)", "rgb(186,198,218)"]
+      : [hovered ? "rgb(136,214,72)" : "rgb(106,182,52)", hovered ? "rgb(78,148,34)" : "rgb(62,124,26)", "rgb(32,68,16)", "rgb(196,246,132)"];
+    A.fillRR(ctx, rect.x, ry, rect.w, rect.h, 14, edgeC);
+    ctx.save();
+    ctx.beginPath();
+    const rad = 11;
+    const x = rect.x + 3, y = ry + 3, w = rect.w - 6, h = rect.h - 6;
+    ctx.moveTo(x + rad, y); ctx.arcTo(x + w, y, x + w, y + h, rad); ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad); ctx.arcTo(x, y, x + w, y, rad); ctx.closePath(); ctx.clip();
+    A.vgrad(ctx, x, y, w, h, topC, botC);
+    A.fillRR(ctx, x + 6, y + 3, w - 12, 6, 3, hiC);
+    ctx.restore();
+    A.fillRR(ctx, rect.x, ry, rect.w, rect.h, 14, null, hovered ? "rgb(255,224,106)" : edgeC, 3);
+    drawText(ctx, label, rect.x + rect.w * 0.5, ry + rect.h * 0.5, size, "#fff", "center", true, 3, tone === "stone" ? "rgb(28,32,42)" : "rgb(26,38,16)");
+  }
+
+  function drawBeltLogo(ctx, cx, cy, t) {
+    A.fillRR(ctx, cx - 30, cy - 11, 60, 22, 11, "rgb(64,68,76)", "rgb(30,32,38)", 2);
+    for (let i = 0; i < 6; i++) {
+      const x = cx - 25 + ((i * 10 + t * 24) % 52);
+      A.drawLine(ctx, x, cy - 8, x, cy + 8, "rgb(132,138,148)", 2);
+    }
+    for (const gx of [cx - 21, cx + 21]) {
+      ctx.beginPath(); ctx.arc(gx, cy, 7, 0, Math.PI * 2); ctx.fillStyle = "rgb(206,164,66)"; ctx.fill();
+      ctx.beginPath(); ctx.arc(gx, cy, 3, 0, Math.PI * 2); ctx.fillStyle = "rgb(96,72,24)"; ctx.fill();
+    }
+  }
+
+  function makeCardBackdrop() {
+    const c = document.createElement("canvas");
+    c.width = SEED_W - 8;
+    c.height = SEED_H - 27;
+    const ctx = c.getContext("2d");
+    A.vgrad(ctx, 0, 0, c.width, c.height, "rgb(156,218,250)", "rgb(218,244,255)");
+    ctx.beginPath(); ctx.arc(c.width * 0.76, c.height * 0.24, 10, 0, Math.PI * 2); ctx.fillStyle = "rgb(244,252,255)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(c.width * 0.62, c.height * 0.28, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(c.width * 0.5, c.height - 6, c.width * 0.65, 16, 0, 0, Math.PI * 2); ctx.fillStyle = "rgb(118,198,62)"; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(c.width * 0.5, c.height, c.width * 0.62, 13, 0, 0, Math.PI * 2); ctx.fillStyle = "rgb(92,168,44)"; ctx.fill();
+    return c;
+  }
+
+  function drawTombstone(ctx, rect, mode, hovered, t, save) {
+    const ry = rect.y + (hovered ? -5 : 0);
+    const archR = rect.w * 0.5 - 6, cx = rect.x + rect.w * 0.5, archCy = ry + archR + 6;
+    const pts = [[rect.x + 10, ry + rect.h]];
+    for (let i = 0; i <= 18; i++) {
+      const a = Math.PI + (i * Math.PI) / 18;
+      pts.push([cx + Math.cos(a) * archR, archCy + Math.sin(a) * archR * 0.78]);
+    }
+    pts.push([rect.x + rect.w - 10, ry + rect.h]);
+    A.drawPoly(ctx, pts.map(([px, py]) => [px + 4, py + 3]), "rgb(78,84,96)");
+    A.drawPoly(ctx, pts, hovered ? "rgb(138,146,160)" : "rgb(118,126,138)", hovered ? "rgb(255,222,98)" : "rgb(42,48,56)", hovered ? 4 : 3);
+    ctx.beginPath(); ctx.arc(rect.x + 24, ry + rect.h - 18, 9, 0, Math.PI * 2); ctx.fillStyle = "rgb(78,136,52)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(rect.x + rect.w - 26, ry + rect.h - 14, 11, 0, Math.PI * 2); ctx.fillStyle = "rgb(86,148,56)"; ctx.fill();
+
+    const medY = ry + 52;
+    ctx.beginPath(); ctx.arc(cx, medY, 24, 0, Math.PI * 2); ctx.fillStyle = "rgb(68,74,86)"; ctx.fill();
+    if (mode === "adventure") A.drawSun(ctx, cx, medY, t, 14);
+    else if (mode === "endless") A.drawZombieHead(ctx, cx, medY, 14);
+    else drawBeltLogo(ctx, cx, medY, t);
+
+    const tx = rect.x + 22, ty = ry + 86, tw = rect.w - 44, th = 96;
+    A.fillRR(ctx, tx, ty, tw, th, 10, "rgb(58,64,74)", hovered ? "rgb(176,186,200)" : "rgb(86,94,106)", 2);
+    drawText(ctx, rect.title, cx, ty + 32, 24, hovered ? "rgb(255,232,118)" : "rgb(244,246,250)", "center", true, 3, "rgb(28,32,38)");
+    drawText(ctx, rect.desc, cx, ty + 68, 13, "rgb(206,218,228)", "center");
+
+    if (mode === "endless" && save.endlessWave) {
+      A.fillRR(ctx, rect.x + 28, ry + rect.h - 36, rect.w - 56, 22, 6, "rgb(46,58,36)", "rgb(148,198,92)", 1);
+      drawText(ctx, `最高纪录：第 ${save.endlessWave} 波 · ${save.endlessScore || 0} 分`, cx, ry + rect.h - 25, 12, "rgb(255,214,92)", "center", true);
+    }
+    for (let gx = rect.x + 18; gx < rect.x + rect.w - 14; gx += 22) {
+      const gy = rect.y + rect.h + 2;
+      A.drawPoly(ctx, [[gx - 8, gy], [gx - 2, gy - 14], [gx + 5, gy]], "rgb(46,108,26)");
+      A.drawPoly(ctx, [[gx - 3, gy], [gx + 4, gy - 16], [gx + 10, gy]], "rgb(88,168,44)");
+    }
+  }
+
+  function drawStoneDialog(ctx, rect) {
+    ctx.fillStyle = "rgba(8,16,10,0.64)";
+    ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    A.fillRR(ctx, rect.x + 4, rect.y + 8, rect.w, rect.h, 20, "rgba(0,0,0,0.5)");
+    A.fillRR(ctx, rect.x, rect.y, rect.w, rect.h, 20, "rgb(38,42,50)");
+    A.fillRR(ctx, rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 6, 17, "rgb(104,112,126)", "rgb(176,186,202)", 2);
+    const header = { x: rect.x + 28, y: rect.y - 18, w: rect.w - 56, h: 48 };
+    drawWoodFrame(ctx, header.x, header.y, header.w, header.h, 12, true);
+    const well = { x: rect.x + 16, y: rect.y + 34, w: rect.w - 32, h: rect.h - 48 };
+    A.fillRR(ctx, well.x, well.y, well.w, well.h, 14, "rgb(42,48,58)", "rgb(28,32,40)", 3);
+    return { header, well };
+  }
+
+  // ---------------- 微信自适应视口（竖屏自动 90° 横放铺满） ----------------
+  const stage = document.getElementById("stage");
+  const canvas = document.getElementById("game");
+  let rotated = false;
+
+  function resize() {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    rotated = vh > vw;
+    const availW = rotated ? vh : vw;
+    const availH = rotated ? vw : vh;
+    const scale = Math.min(availW / SCREEN_W, availH / SCREEN_H);
+    const w = Math.round(SCREEN_W * scale);
+    const h = Math.round(SCREEN_H * scale);
+    stage.style.width = w + "px";
+    stage.style.height = h + "px";
+    stage.style.transform = rotated
+      ? "translate(-50%, -50%) rotate(90deg)"
+      : "translate(-50%, -50%)";
+  }
+
+  function mapPoint(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rotated) {
+      return [
+        ((clientX - rect.left) / rect.width) * SCREEN_W,
+        ((clientY - rect.top) / rect.height) * SCREEN_H,
+      ];
+    }
+    // 顺时针旋转 90° 后：屏幕 Y 轴正向 -> 画布 X 轴正向；屏幕 X 轴反向 -> 画布 Y 轴正向
+    const x = ((clientY - rect.top) / rect.height) * SCREEN_W;
+    const y = (1 - (clientX - rect.left) / rect.width) * SCREEN_H;
+    return [x, y];
+  }
+
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", () => setTimeout(resize, 120));
+  resize();
+
+  const game = new Game(canvas);
+  window.__pvzGame = game;
+
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const [x, y] = mapPoint(e.clientX, e.clientY);
+    game.onPointerDown(x, y, e.button);
+  });
+  window.addEventListener("pointermove", (e) => {
+    const [x, y] = mapPoint(e.clientX, e.clientY);
+    game.onPointerMove(x, y);
+  });
+  window.addEventListener("pointerup", (e) => {
+    const [x, y] = mapPoint(e.clientX, e.clientY);
+    game.onPointerUp(x, y);
+  });
+  window.addEventListener("keydown", (e) => {
+    if (["Space", "ArrowUp", "ArrowDown"].includes(e.code)) e.preventDefault();
+    game.onKeyDown(e.code);
+  });
+
+  // 微信内防止双指缩放和下拉回弹
+  document.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    game.update(dt);
+    game.draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();

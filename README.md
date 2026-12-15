@@ -97,6 +97,17 @@ python main.py
     └── game.py          # 主循环、状态机、三种模式、输入交互与存档
 ```
 
+## 手机微信网页版（H5 触屏版）
+
+[docs/index.html](docs/index.html) 内置了零外部依赖的纯 HTML5 Canvas 触屏版（约 137 KB，微信内置浏览器秒开，支持竖屏自动 90° 横放铺满、手指点选/拖拽种植、首次触摸自动解锁 Web Audio 音效、`localStorage` 自动保存无尽纪录）：
+
+- **本地预览**：运行 `.venv/bin/python -m http.server 8000 -d docs`，电脑或同一 Wi-Fi 下的手机访问 `http://<本机局域网IP>:8000/` 即可试玩。
+- **生成微信可打开的公网链接（GitHub Pages）**：
+  1. 将代码推送到 GitHub 仓库（如 `main` 或你的新分支）。
+  2. 打开 GitHub 仓库的 **Settings → Pages → Build and deployment**。
+  3. **Source** 选择 **Deploy from a branch**，**Branch** 选择你推送的分支、目录选择 **`/docs`**，点击 **Save**。
+  4. 等待 1 分钟左右即可获得链接（如 `https://donglerence.github.io/plants-vs-zombies-python/`），直接发到微信即可点开畅玩。
+
 ## 测试
 
 ```bash
