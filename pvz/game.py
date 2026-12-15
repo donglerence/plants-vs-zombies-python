@@ -461,6 +461,26 @@ class Game:
             self.suns.append(Sun(x, zombie.y - 20, zombie.y + 30, 1, falling=False,
                                  lifetime=14.0, kind="food"))
 
+    def explode_mine(self, plant) -> None:
+        """土豆地雷引爆：100% 清空自身及上下左右一格内的所有僵尸。"""
+        for z in self.zombies:
+            if z.dead:
+                continue
+            dr = abs(z.row - plant.row)
+            dx = abs(z.x - plant.cx)
+            if (dr == 0 and dx <= C.CELL_W * 1.55) or (dr == 1 and dx <= C.CELL_W * 0.95):
+                z.kill()
+        self.audio.play("explode", 0.9)
+        self.shake = max(self.shake, 0.42)
+        for _ in range(38):
+            a = random.uniform(0, 6.283)
+            speed = random.uniform(70, 380)
+            color = random.choice(((255, 214, 92), (255, 148, 56), (224, 70, 52), (146, 98, 52)))
+            self.particles.append(Particle(plant.cx, plant.cy + 12, math.cos(a) * speed,
+                                           math.sin(a) * speed - 40, random.uniform(0.3, 0.78),
+                                           color, random.uniform(2.8, 6.0), 260))
+        self.texts.append(FloatingText("SPUDOW!", plant.cx, plant.cy - 40, (255, 226, 130), 28, 0.95, -48))
+
     def explode(self, x: float, y: float, radius: float, damage: float, small: bool = False) -> None:
         for z in self.zombies:
             if z.dead:

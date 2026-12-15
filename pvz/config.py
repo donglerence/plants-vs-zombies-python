@@ -42,7 +42,7 @@ SLOW_DURATION = 3.0
 SLOW_FACTOR = 0.45
 CHERRY_DAMAGE = 1800.0
 CHERRY_RADIUS = CELL_W * 1.55
-MINE_ARM_TIME = 9.0          # 地雷鱼装填时间
+MINE_ARM_TIME = 7.0          # 土豆地雷破土装填时间
 MINE_DAMAGE = 1800.0
 MINE_RADIUS = CELL_W * 0.95
 CHOMP_RANGE = CELL_W * 1.15  # 食人鱼的咬合距离
@@ -148,7 +148,7 @@ PLANTS: dict[str, PlantSpec] = {
         cost=150, cooldown=35.0, hp=300, belt_weight=3,
     ),
     "mine": PlantSpec(
-        "mine", "土豆地雷", "Potato Mine", "需要时间破土准备，一碰即炸", "Takes time to arm, explodes on contact",
+        "mine", "土豆地雷", "Potato Mine", "破土后一碰即炸，清空上下左右一格内所有僵尸", "Arms itself, then clears zombies within 1 tile around",
         cost=25, cooldown=20.0, hp=300, belt_weight=4,
     ),
     "chomper": PlantSpec(

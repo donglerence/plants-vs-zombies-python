@@ -141,19 +141,42 @@ class GameTestCase(unittest.TestCase):
     # ---------------- 新植物 ----------------
     def test_mine_arms_then_explodes_on_contact(self) -> None:
         g = self.g
-        self.assertTrue(self.plant(4, 1, "mine"))
-        mine = g.grid[1][4]
-        z = Zombie(g, "normal", 1)
-        z.x = mine.cx + 30
+        self.assertTrue(self.plant(4, 2, "mine"))
+        mine = g.grid[2][4]
+        z = Zombie(g, "normal", 2)
+        z.x = mine.cx + 75
         g.zombies.append(z)
         self.tick(1.0)
         self.assertFalse(z.dead, "unarmed mine must not explode")
 
+        # 装填完成后，僵尸自然走近（哪怕原本会停在 +62px 处啃植物）必须立刻引爆，
+        # 且上下左右一格内（包含巨人僵尸）100% 清空，两格外的僵尸不受影响
         mine.dead = False
         mine.arm, mine.armed = 1.0, True
-        self.tick(0.2)
-        self.assertTrue(z.dead)
+        z.x = mine.cx + 75
+        up = Zombie(g, "giant", 1)
+        up.x = mine.cx
+        down = Zombie(g, "bucket", 3)
+        down.x = mine.cx + 10
+        left = Zombie(g, "cone", 2)
+        left.x = mine.cx - C.CELL_W
+        right = Zombie(g, "normal", 2)
+        right.x = mine.cx + C.CELL_W
+        far = Zombie(g, "normal", 2)
+        far.x = mine.cx + C.CELL_W * 2.5
+        far_row = Zombie(g, "normal", 0)
+        far_row.x = mine.cx
+        g.zombies += [up, down, left, right, far, far_row]
+
+        self.tick(1.2)
         self.assertTrue(mine.dead)
+        self.assertTrue(z.dead, "walking zombie must trigger armed mine")
+        self.assertTrue(up.dead, "zombie 1 tile above (even giant) must be cleared")
+        self.assertTrue(down.dead, "zombie 1 tile below must be cleared")
+        self.assertTrue(left.dead, "zombie 1 tile left must be cleared")
+        self.assertTrue(right.dead, "zombie 1 tile right must be cleared")
+        self.assertFalse(far.dead, "zombie >2 tiles away must survive")
+        self.assertFalse(far_row.dead, "zombie 2 rows away must survive")
 
     def test_chomper_swallows_then_chews(self) -> None:
         g = self.g

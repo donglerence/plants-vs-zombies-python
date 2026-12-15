@@ -382,6 +382,9 @@ class CherryBomb(Plant):
             self.dead = True
             self.game.explode(self.cx, self.cy, C.CHERRY_RADIUS, C.CHERRY_DAMAGE)
 
+    def take_damage(self, amount: float):
+        pass  # 引爆前不可被打断
+
     def feed(self):
         self.fuse = min(self.fuse, 0.05)
 
@@ -402,6 +405,9 @@ class Jalapeno(Plant):
             self.dead = True
             self.game.fire_lane(self.row, self.cx)
 
+    def take_damage(self, amount: float):
+        pass  # 引爆前不可被打断
+
     def feed(self):
         self.fuse = min(self.fuse, 0.05)
 
@@ -419,6 +425,19 @@ class Mine(Plant):
 
     def feed(self):
         self.arm = 1.0
+        self.armed = True
+
+    def _detonate(self):
+        if self.dead:
+            return
+        self.dead = True
+        self.game.explode_mine(self)
+
+    def take_damage(self, amount: float):
+        if self.armed and not self.dead:
+            self._detonate()
+            return
+        super().take_damage(amount)
 
     def update(self, dt):
         super().update(dt)
@@ -430,11 +449,11 @@ class Mine(Plant):
                 self.armed = True
                 self.game.burst(self.cx, self.cy + 28, 10, (170, 120, 80), spread=90, size=3)
                 self.game.audio.play("plant", 0.5)
-            return
+            else:
+                return
         for z in self.game.zombies:
-            if z.row == self.row and not z.dead and not z.jumping and self.cx - 36 <= z.x <= self.cx + 44:
-                self.dead = True
-                self.game.explode(self.cx, self.cy, C.MINE_RADIUS, C.MINE_DAMAGE, small=True)
+            if z.row == self.row and not z.dead and not z.jumping and self.cx - 56 <= z.x <= self.cx + 70:
+                self._detonate()
                 return
 
 

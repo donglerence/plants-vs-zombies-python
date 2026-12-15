@@ -32,7 +32,7 @@
   const SLOW_FACTOR = 0.45;
   const CHERRY_DAMAGE = 1800;
   const CHERRY_RADIUS = CELL_W * 1.55;
-  const MINE_ARM_TIME = 9.0;
+  const MINE_ARM_TIME = 7.0;
   const MINE_DAMAGE = 1800;
   const MINE_RADIUS = CELL_W * 0.95;
   const CHOMP_RANGE = CELL_W * 1.15;
@@ -59,7 +59,7 @@
     snowpea:     { key: "snowpea",     name: "寒冰射手", desc: "发射寒冰豌豆，造成伤害并减速",     cost: 175, cd: 8,  hp: 300,  fire: 1.5, dmg: 20, burst: 1, belt: 3 },
     repeater:    { key: "repeater",    name: "双发射手", desc: "每次连续发射两颗豌豆",             cost: 200, cd: 8,  hp: 300,  fire: 1.5, dmg: 20, burst: 2, belt: 2 },
     cherrybomb:  { key: "cherrybomb",  name: "樱桃炸弹", desc: "引爆周围区域内的所有僵尸",         cost: 150, cd: 35, hp: 300,  belt: 3 },
-    mine:        { key: "mine",        name: "土豆地雷", desc: "破土装填完成后，僵尸一碰即炸",     cost: 25,  cd: 20, hp: 300,  belt: 4 },
+    mine:        { key: "mine",        name: "土豆地雷", desc: "破土后一碰即炸，清空上下左右一格内所有僵尸", cost: 25,  cd: 20, hp: 300,  belt: 4 },
     chomper:     { key: "chomper",     name: "大嘴花",   desc: "一口吞下整只僵尸，咀嚼时脆弱",     cost: 150, cd: 8,  hp: 300,  belt: 2 },
     threepeater: { key: "threepeater", name: "三线射手", desc: "同时在三条路线上发射豌豆",         cost: 325, cd: 8,  hp: 300,  fire: 1.5, dmg: 20, burst: 1, belt: 1 },
     jalapeno:    { key: "jalapeno",    name: "火爆辣椒", desc: "化作烈焰摧毁整条路线上的僵尸",     cost: 125, cd: 35, hp: 300,  belt: 3 },
@@ -431,6 +431,7 @@
         p.fuse = Math.min(p.fuse, 0.05);
       } else if (p.kind === "mine") {
         p.arm = 1;
+        p.armed = true;
       } else if (p.kind === "chomper") {
         p.chew = Math.min(p.chew, 0.2);
       }
@@ -515,6 +516,30 @@
           state: "idle", t: rand(0, 6), life: 14, radius: 18, flyT: 0, origin: [fx, z.y], target: [973, 44],
         });
       }
+    }
+
+    explodeMine(p) {
+      if (p.dead) return;
+      p.dead = true;
+      for (const z of this.zombies) {
+        if (z.dead) continue;
+        const dr = Math.abs(z.row - p.row);
+        const dx = Math.abs(z.x - p.cx);
+        if ((dr === 0 && dx <= CELL_W * 1.55) || (dr === 1 && dx <= CELL_W * 0.95)) {
+          this.killZombie(z);
+        }
+      }
+      this.audio.play("explode", 0.9);
+      this.shake = Math.max(this.shake, 0.42);
+      const cols = ["rgb(255,214,92)", "rgb(255,148,56)", "rgb(224,70,52)", "rgb(146,98,52)"];
+      for (let i = 0; i < 38; i++) {
+        const a = rand(0, 6.283), sp = rand(70, 380);
+        this.particles.push({
+          x: p.cx, y: p.cy + 12, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40,
+          life: rand(0.3, 0.78), maxLife: 0.78, color: cols[i % 4], size: rand(2.8, 6), gravity: 260,
+        });
+      }
+      this.addText("SPUDOW!", p.cx, p.cy - 40, "#ffe282", 28, 0.95, -48);
     }
 
     explode(x, y, radius, damage, small = false) {
@@ -807,11 +832,11 @@
               this.burst(p.cx, p.cy + 28, 10, "rgb(170,120,80)", 90, 3);
               this.audio.play("plant", 0.5);
             }
-          } else {
+          }
+          if (p.armed) {
             for (const z of this.zombies) {
-              if (z.row === p.row && !z.dead && !z.jumping && z.x >= p.cx - 36 && z.x <= p.cx + 44) {
-                p.dead = true;
-                this.explode(p.cx, p.cy, MINE_RADIUS, MINE_DAMAGE, true);
+              if (z.row === p.row && !z.dead && !z.jumping && z.x >= p.cx - 56 && z.x <= p.cx + 70) {
+                this.explodeMine(p);
                 break;
               }
             }
@@ -843,6 +868,11 @@
 
     _damagePlant(p, amount) {
       if (p.dead) return;
+      if (p.kind === "cherrybomb" || p.kind === "jalapeno") return;
+      if (p.kind === "mine" && p.armed) {
+        this.explodeMine(p);
+        return;
+      }
       p.hp -= amount;
       if (p.flash < 0.15) p.flash = 1;
       if (p.hp <= 0) {
