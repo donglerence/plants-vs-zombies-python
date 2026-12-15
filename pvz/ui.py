@@ -1,27 +1,49 @@
-"""界面绘制：种子栏、阳光计数、波次进度、菜单与弹窗。"""
+"""界面绘制：原版悬浮木槽种子栏、蓝天草地小窗卡包、右下角旗帜进度条、石碑主菜单与石木弹窗。"""
 
 from __future__ import annotations
 
 import math
+import random
 
 import pygame
 
 from . import assets
 from . import config as C
 
-# ---------------- 布局 ----------------
-SUN_PANEL = pygame.Rect(14, 10, 114, 96)
-SEED_W, SEED_H = 78, 96
-SEED_Y = 10
-SEED_X0 = 144
-SEED_GAP = 8
-SHOVEL_RECT = pygame.Rect(664, 10, 62, SEED_H)
-PROGRESS_RECT = pygame.Rect(786, 58, 372, 26)
+# ---------------- 顶部木槽与工具栏布局 ----------------
+TRAY_RECT = pygame.Rect(12, 6, 916, 108)
+SUN_PANEL = pygame.Rect(20, 14, 88, 92)
+SEED_W, SEED_H = 74, 92
+SEED_Y = 14
+SEED_X0 = 118
+SEED_GAP = 6
 
-START_BUTTON = pygame.Rect(450, 452, 300, 74)
-RESTART_BUTTON = pygame.Rect(470, 508, 260, 64)
+FOOD_PANEL = pygame.Rect(936, 8, 74, 104)
+SHOVEL_RECT = pygame.Rect(1018, 8, 74, 104)
+TOP_MENU_BUTTON = pygame.Rect(1100, 10, 88, 42)
+SCORE_PANEL = pygame.Rect(1100, 58, 88, 54)
+
+# 原版右下角波次旗帜进度条
+PROGRESS_RECT = pygame.Rect(888, 724, 288, 22)
+
+# 主菜单三座石碑按钮
+MODE_BUTTONS = {
+    "adventure": pygame.Rect(150, 330, 270, 216),
+    "endless": pygame.Rect(465, 316, 270, 230),
+    "conveyor": pygame.Rect(780, 330, 270, 216),
+}
+
+# 暂停与结算弹窗按钮
+PAUSE_RESUME_BTN = pygame.Rect(450, 344, 300, 54)
+PAUSE_RESTART_BTN = pygame.Rect(450, 410, 300, 54)
+PAUSE_MENU_BTN = pygame.Rect(450, 476, 300, 54)
+
+RESTART_BUTTON = pygame.Rect(344, 488, 244, 60)
+MENU_BUTTON = pygame.Rect(612, 488, 244, 60)
 
 _tints: dict[tuple, pygame.Surface] = {}
+_card_backdrop: pygame.Surface | None = None
+_menu_backdrop: pygame.Surface | None = None
 
 
 def seed_rect(index: int) -> pygame.Rect:
@@ -34,215 +56,636 @@ def tinted(size, color, alpha) -> pygame.Surface:
     if surf is None:
         surf = pygame.Surface(size, pygame.SRCALPHA)
         surf.fill((*color, alpha))
-        if len(_tints) < 64:
+        if len(_tints) < 96:
             _tints[key] = surf
     return surf
 
 
-def draw_button(surf, rect: pygame.Rect, label: str, hovered: bool, size=30):
-    shadow = rect.move(0, 5)
-    pygame.draw.rect(surf, (30, 50, 22), shadow, border_radius=17)
-    body = (124, 196, 74) if hovered else (98, 168, 58)
-    pygame.draw.rect(surf, body, rect, border_radius=17)
-    pygame.draw.rect(surf, (58, 108, 34), rect, 4, border_radius=17)
-    pygame.draw.rect(surf, (168, 226, 116), (rect.x + 10, rect.y + 8, rect.w - 20, 10), border_radius=5)
-    assets.draw_text(surf, label, rect.center, size, C.WHITE, bold=True, shadow=(0, 2, (40, 74, 26)))
+# ---------------- 质感木框、石板与立体按钮组件 ----------------
+def _draw_wood_frame(surf, rect: pygame.Rect, radius: int = 11, rivets: bool = True):
+    """原版斜角浮雕木牌框（带投影、木纹横线、高光倒角与四角铆钉）。"""
+    surf.blit(tinted((rect.w, rect.h), (12, 18, 10), 95), (rect.x + 2, rect.y + 5))
+    pygame.draw.rect(surf, (44, 26, 14), rect, border_radius=radius)
+    inner = rect.inflate(-4, -4)
+    assets._vgrad(surf, inner, (132, 88, 50), (96, 62, 34))
+    pygame.draw.rect(surf, (112, 74, 42), inner, border_radius=max(2, radius - 2))
+    # 木纹细线
+    for y in range(inner.top + 6, inner.bottom - 4, 11):
+        pygame.draw.line(surf, (84, 52, 28), (inner.left + 4, y), (inner.right - 4, y), 1)
+        pygame.draw.line(surf, (144, 98, 58), (inner.left + 6, y + 1), (inner.right - 6, y + 1), 1)
+    # 亮边上倒角 + 暗边下倒角
+    pygame.draw.line(surf, (176, 128, 78), (inner.left + 6, inner.top + 2), (inner.right - 6, inner.top + 2), 2)
+    pygame.draw.line(surf, (58, 34, 18), (inner.left + 6, inner.bottom - 2), (inner.right - 6, inner.bottom - 2), 2)
+    pygame.draw.rect(surf, (48, 28, 14), rect, 3, border_radius=radius)
+    if rivets:
+        for rx in (rect.left + 8, rect.right - 8):
+            for ry in (rect.top + 8, rect.bottom - 8):
+                pygame.draw.circle(surf, (46, 30, 18), (rx, ry + 1), 3.5)
+                pygame.draw.circle(surf, (186, 152, 96), (rx, ry), 3.0)
+                pygame.draw.circle(surf, (238, 216, 158), (rx - 1, ry - 1), 1.2)
 
 
-def _draw_shovel(surf, cx, cy):
-    pygame.draw.line(surf, (126, 88, 52), (cx + 9, cy - 22), (cx - 4, cy - 4), 8)
-    pygame.draw.line(surf, (176, 132, 84), (cx + 9, cy - 22), (cx - 4, cy - 4), 4)
-    pts = [(cx - 16, cy - 2), (cx + 2, cy + 12), (cx - 5, cy + 23), (cx - 22, cy + 7)]
-    pygame.draw.polygon(surf, (198, 204, 212), pts)
-    pygame.draw.polygon(surf, (128, 134, 144), pts, 2)
+def _draw_recessed_well(surf, rect: pygame.Rect, radius: int = 8, fill=(46, 28, 16)):
+    pygame.draw.rect(surf, fill, rect, border_radius=radius)
+    pygame.draw.rect(surf, (28, 16, 8), rect, 2, border_radius=radius)
+    pygame.draw.line(surf, (146, 102, 62), (rect.left + 4, rect.bottom - 1), (rect.right - 4, rect.bottom - 1), 1)
 
 
-# ---------------- HUD ----------------
+def draw_button(surf, rect: pygame.Rect, label: str, hovered: bool, size=26, tone: str = "green"):
+    """原版立体石刻 / 翡翠斜角按钮。"""
+    r = rect.move(0, -2 if hovered else 0)
+    surf.blit(tinted((r.w, r.h), (8, 12, 10), 120), (r.x + 2, r.y + 5))
+    if tone == "stone":
+        top_c = (138, 148, 168) if hovered else (112, 122, 140)
+        bot_c = (86, 94, 112) if hovered else (70, 78, 94)
+        edge_c, hi_c, txt_c = (38, 42, 54), (186, 198, 218), (242, 246, 255)
+    else:
+        top_c = (136, 214, 72) if hovered else (106, 182, 52)
+        bot_c = (78, 148, 34) if hovered else (62, 124, 26)
+        edge_c, hi_c, txt_c = (32, 68, 16), (196, 246, 132), C.WHITE
+
+    pygame.draw.rect(surf, edge_c, r, border_radius=14)
+    inner = r.inflate(-6, -6)
+    assets._vgrad(surf, inner, top_c, bot_c)
+    pygame.draw.rect(surf, hi_c, (inner.x + 6, inner.y + 3, inner.w - 12, 6), border_radius=3)
+    pygame.draw.rect(surf, (255, 224, 106) if hovered else edge_c, r, 3, border_radius=14)
+    assets.draw_text(surf, label, r.center, size, txt_c, bold=True,
+                     outline=(2, (26, 38, 16) if tone != "stone" else (28, 32, 42)))
+
+
+# ---------------- 顶部悬浮木槽 HUD ----------------
 def draw_hud(surf, game):
-    pygame.draw.rect(surf, C.HUD_WOOD, (0, 0, C.SCREEN_W, C.HUD_H))
-    for y in range(6, C.HUD_H, 13):
-        pygame.draw.line(surf, (102, 70, 44), (0, y), (C.SCREEN_W, y), 1)
-    pygame.draw.rect(surf, C.HUD_WOOD_DARK, (0, C.HUD_H - 6, C.SCREEN_W, 6))
-    pygame.draw.rect(surf, C.HUD_WOOD_LIGHT, (0, 0, C.SCREEN_W, 3))
+    # 1. 左侧主木质种子槽托盘
+    _draw_wood_frame(surf, TRAY_RECT, radius=12, rivets=True)
 
-    # 阳光面板
-    pulse = 1.0 + 0.18 * max(0.0, game.sun_pulse)
-    pygame.draw.rect(surf, (244, 232, 196), SUN_PANEL, border_radius=12)
-    pygame.draw.rect(surf, C.HUD_WOOD_DARK, SUN_PANEL, 4, border_radius=12)
-    assets.draw_sun_icon(surf, SUN_PANEL.centerx, SUN_PANEL.y + 36, game.time, 18, pulse)
-    assets.draw_text(surf, str(game.sun), (SUN_PANEL.centerx, SUN_PANEL.y + 74), 28,
-                     C.SUN_TEXT, bold=True)
+    # 阳光凹槽（或传送带动力铭牌）
+    _draw_recessed_well(surf, SUN_PANEL, radius=9, fill=(52, 32, 18))
+    if game.mode == "conveyor":
+        _draw_belt_logo(surf, SUN_PANEL.centerx, SUN_PANEL.y + 34, game.time)
+        pill = pygame.Rect(SUN_PANEL.x + 5, SUN_PANEL.bottom - 29, SUN_PANEL.w - 10, 23)
+        pygame.draw.rect(surf, (238, 226, 192), pill, border_radius=7)
+        pygame.draw.rect(surf, (72, 46, 24), pill, 2, border_radius=7)
+        assets.draw_text(surf, assets.tr("mode_conveyor")[:3], pill.center, 14, C.SUN_TEXT, bold=True)
+    else:
+        pulse = 1.0 + 0.18 * max(0.0, game.sun_pulse)
+        assets.draw_sun_icon(surf, SUN_PANEL.centerx, SUN_PANEL.y + 32, game.time, 18, pulse)
+        pill = pygame.Rect(SUN_PANEL.x + 5, SUN_PANEL.bottom - 30, SUN_PANEL.w - 10, 25)
+        pygame.draw.rect(surf, (248, 238, 204), pill, border_radius=8)
+        pygame.draw.rect(surf, (78, 50, 24), pill, 2, border_radius=8)
+        assets.draw_text(surf, str(game.sun), pill.center, 19, (54, 34, 14), bold=True)
 
-    # 种子卡片
-    for i, key in enumerate(C.PLANT_ORDER):
+    # 卡包凹槽区
+    slot_well = pygame.Rect(SEED_X0 - 4, SEED_Y - 3,
+                            10 * SEED_W + 9 * SEED_GAP + 8, SEED_H + 6)
+    if game.mode == "conveyor":
+        _draw_belt_strip(surf, slot_well, game)
+    else:
+        _draw_recessed_well(surf, slot_well, radius=8, fill=(44, 26, 14))
+        for i in range(10):
+            sr = seed_rect(i)
+            pygame.draw.rect(surf, (34, 20, 10), sr, border_radius=6)
+
+    cards = game.cards()
+    for i, key in enumerate(cards):
         spec = C.PLANTS[key]
         rect = seed_rect(i)
-        cd = game.cooldowns[key]
-        ratio = cd / spec.cooldown if spec.cooldown > 0 else 0.0
+        if game.mode == "conveyor":
+            cd, ratio, affordable = 0.0, 0.0, True
+            selected = game.selected == key and game.selected_slot == i
+        else:
+            cd = game.cooldowns[key]
+            ratio = cd / spec.cooldown if spec.cooldown > 0 else 0.0
+            affordable = game.sun >= spec.cost
+            selected = game.selected == key
         _draw_seed_card(
             surf, rect, spec, i, game,
-            selected=game.selected == key,
+            selected=selected,
             hovered=rect.collidepoint(game.mouse_pos),
-            cd_ratio=ratio,
-            cd_left=cd,
-            affordable=game.sun >= spec.cost,
+            cd_ratio=ratio, cd_left=cd, affordable=affordable,
+            free=game.mode == "conveyor",
         )
 
-    # 铲子
-    shovel_selected = game.selected == "shovel"
-    r = SHOVEL_RECT.move(0, -4 if shovel_selected else 0)
-    pygame.draw.rect(surf, C.HUD_WOOD_DARK, r.inflate(6, 6), border_radius=12)
-    pygame.draw.rect(surf, C.CARD_BG, r, border_radius=10)
-    pygame.draw.rect(surf, C.GOLD if shovel_selected else C.CARD_BORDER, r,
-                     4 if shovel_selected else 2, border_radius=10)
-    _draw_shovel(surf, r.centerx, r.y + 42)
-    assets.draw_text(surf, assets.tr("shovel"), (r.centerx, r.bottom - 18), 15, C.SUN_TEXT, bold=True)
+    # 2. 能量豆（叶绿素）悬浮木牌槽
+    food_sel = game.selected == "food"
+    food_hov = FOOD_PANEL.collidepoint(game.mouse_pos)
+    fr = FOOD_PANEL.move(0, -3 if food_sel else 0)
+    _draw_wood_frame(surf, fr, radius=11, rivets=False)
+    well_f = pygame.Rect(fr.x + 8, fr.y + 8, fr.w - 16, 56)
+    _draw_recessed_well(surf, well_f, radius=8, fill=(24, 48, 26))
+    if food_sel or food_hov:
+        pygame.draw.rect(surf, C.GOLD if food_sel else (178, 246, 162), fr, 3, border_radius=11)
+    assets.draw_food_icon(surf, well_f.centerx, well_f.centery + 1, 15, game.time)
+    assets.draw_text(surf, "F", (well_f.x + 5, well_f.y + 3), 12, (186, 232, 180), anchor="topleft", bold=True)
+    # 三颗叶绿素能量槽指示灯
+    for idx in range(C.FOOD_MAX):
+        px = fr.centerx + (idx - 1) * 17
+        py = fr.bottom - 26
+        pygame.draw.circle(surf, (32, 22, 12), (px, py), 6)
+        if idx < game.food:
+            pygame.draw.circle(surf, (74, 226, 98), (px, py), 4.5)
+            pygame.draw.circle(surf, (214, 255, 196), (px - 1.5, py - 1.5), 1.6)
+        else:
+            pygame.draw.circle(surf, (58, 44, 30), (px, py), 4.0)
+    assets.draw_text(surf, assets.tr("food"), (fr.centerx, fr.bottom - 10), 12, (238, 220, 184), bold=True)
 
-    _draw_progress(surf, game)
+    # 3. 铁铲悬浮木牌槽
+    shovel_sel = game.selected == "shovel"
+    shovel_hov = SHOVEL_RECT.collidepoint(game.mouse_pos)
+    sr = SHOVEL_RECT.move(0, -3 if shovel_sel else 0)
+    _draw_wood_frame(surf, sr, radius=11, rivets=False)
+    well_s = pygame.Rect(sr.x + 8, sr.y + 8, sr.w - 16, 66)
+    _draw_recessed_well(surf, well_s, radius=20, fill=(48, 30, 16))
+    if shovel_sel or shovel_hov:
+        pygame.draw.rect(surf, C.GOLD if shovel_sel else (255, 238, 186), sr, 3, border_radius=11)
+    if not shovel_sel:
+        assets.draw_shovel_icon(surf, well_s.centerx, well_s.centery + 2, 0.96)
+    assets.draw_text(surf, assets.tr("shovel"), (sr.centerx, sr.bottom - 13), 13, (238, 220, 184), bold=True)
+
+    # 4. 右上角原版石刻「菜单」按钮 + 得分木牌
+    draw_button(surf, TOP_MENU_BUTTON, assets.tr("menu_btn"),
+                TOP_MENU_BUTTON.collidepoint(game.mouse_pos), size=17, tone="stone")
+    _draw_wood_frame(surf, SCORE_PANEL, radius=10, rivets=False)
+    well_sc = SCORE_PANEL.inflate(-12, -12)
+    _draw_recessed_well(surf, well_sc, radius=6, fill=(44, 26, 14))
+    assets.draw_text(surf, "SCORE" if assets.LANG != "zh" else "得分",
+                     (SCORE_PANEL.centerx, SCORE_PANEL.y + 17), 11, (206, 182, 142), bold=True)
+    assets.draw_text(surf, str(game.score), (SCORE_PANEL.centerx, SCORE_PANEL.y + 35), 18,
+                     C.GOLD, bold=True)
 
 
-def _draw_seed_card(surf, rect, spec, index, game, selected, hovered, cd_ratio, cd_left, affordable):
-    r = rect.move(0, -4 if selected else 0)
-    pygame.draw.rect(surf, C.HUD_WOOD_DARK, r.inflate(6, 6), border_radius=12)
-    pygame.draw.rect(surf, C.CARD_BG if affordable else C.CARD_BG_DIM, r, border_radius=10)
-    if selected:
-        pygame.draw.rect(surf, C.GOLD, r, 4, border_radius=10)
-    elif hovered:
-        pygame.draw.rect(surf, (255, 244, 200), r, 3, border_radius=10)
-    else:
-        pygame.draw.rect(surf, C.CARD_BORDER, r, 2, border_radius=10)
+def _get_card_backdrop(w: int, h: int) -> pygame.Surface:
+    """原版种子卡包内的微缩蓝天白云+绿草坡插画底衬。"""
+    global _card_backdrop
+    if _card_backdrop is None or _card_backdrop.get_size() != (w, h):
+        bg = pygame.Surface((w, h))
+        assets._vgrad(bg, (0, 0, w, h), (156, 218, 250), (218, 244, 255))
+        pygame.draw.circle(bg, (244, 252, 255), (int(w * 0.76), int(h * 0.24)), 10)
+        pygame.draw.circle(bg, (244, 252, 255), (int(w * 0.62), int(h * 0.28)), 8)
+        pygame.draw.ellipse(bg, (118, 198, 62), (-8, h - 22, w + 16, 30))
+        pygame.draw.ellipse(bg, (92, 168, 44), (-6, h - 15, w + 12, 24))
+        _card_backdrop = bg
+    return _card_backdrop
 
-    preview = assets.plant_preview(spec.key, 0.5)
-    surf.blit(preview, preview.get_rect(center=(r.centerx, r.y + 38)))
 
-    assets.draw_sun_icon(surf, r.x + 18, r.bottom - 17, game.time, 8)
-    assets.draw_text(surf, str(spec.cost), (r.x + 30, r.bottom - 17), 17,
-                     C.SUN_TEXT, anchor="midleft", bold=True)
-    assets.draw_text(surf, str(index + 1), (r.x + 9, r.y + 11), 13, (122, 96, 62),
+def _draw_seed_card(surf, rect, spec, index, game, selected, hovered, cd_ratio, cd_left, affordable,
+                    free=False):
+    r = rect.move(0, -4 if selected else (-1 if hovered and affordable else 0))
+
+    # 卡包外框：经典草绿牛皮卡包壳
+    pygame.draw.rect(surf, (24, 18, 10), r.move(0, 2), border_radius=7)
+    frame_c = (154, 182, 118) if affordable else (112, 122, 98)
+    pygame.draw.rect(surf, frame_c, r, border_radius=7)
+
+    # 上部微缩庭院插画框
+    art_box = pygame.Rect(r.x + 4, r.y + 4, r.w - 8, r.h - 27)
+    surf.blit(_get_card_backdrop(art_box.w, art_box.h), art_box.topleft)
+    pygame.draw.rect(surf, (68, 92, 48), art_box, 1, border_radius=4)
+
+    icon = assets.plant_icon(spec.key, art_box.w - 4, art_box.h - 4)
+    surf.blit(icon, icon.get_rect(center=(art_box.centerx, art_box.centery + 2)))
+
+    # 左上角快捷键角标
+    key_label = "0" if index == 9 else str(index + 1)
+    assets.draw_text(surf, key_label, (art_box.x + 3, art_box.y + 1), 11, (48, 72, 38),
                      anchor="topleft", bold=True)
 
+    # 底部象牙白原版价格横幅条
+    plate = pygame.Rect(r.x + 4, r.bottom - 22, r.w - 8, 18)
+    pygame.draw.rect(surf, (248, 240, 210) if affordable else (186, 178, 156), plate, border_radius=4)
+    pygame.draw.rect(surf, (96, 76, 46), plate, 1, border_radius=4)
+    if free:
+        short = assets.plant_name(spec)[:4] if assets.LANG == "zh" else spec.name_en.split()[0][:7]
+        assets.draw_text(surf, short, plate.center, 12, (48, 34, 16), bold=True)
+    else:
+        cost_color = (42, 28, 12) if affordable else (138, 36, 28)
+        assets.draw_text(surf, str(spec.cost), (plate.x + 7, plate.centery), 15,
+                         cost_color, anchor="midleft", bold=True)
+        assets.draw_sun_icon(surf, plate.right - 11, plate.centery, 0.2, 6.2)
+
+    # 装填冷却卷帘与暗化遮罩
+    if not affordable and cd_ratio <= 0:
+        surf.blit(tinted((r.width, r.height), (14, 16, 12), 88), r.topleft)
     if cd_ratio > 0:
+        surf.blit(tinted((r.width, r.height), (12, 14, 12), 82), r.topleft)
         h = max(1, int(r.height * min(1.0, cd_ratio)))
-        overlay = tinted((r.width, r.height), (16, 16, 16), 150)
-        surf.blit(overlay, r.topleft, pygame.Rect(0, 0, r.width, h))
-        assets.draw_text(surf, f"{math.ceil(cd_left)}", r.center, 20, C.WHITE, bold=True)
-    if not affordable:
-        surf.blit(tinted((r.width, r.height), (16, 16, 16), 100), r.topleft)
+        surf.blit(tinted((r.width, h), (8, 10, 8), 145), r.topleft)
+        pygame.draw.line(surf, (214, 236, 172), (r.left + 2, r.top + h), (r.right - 2, r.top + h), 1)
+        assets.draw_text(surf, f"{math.ceil(cd_left)}", art_box.center, 19, C.WHITE, bold=True,
+                         outline=(2, (20, 24, 18)))
+
+    # 选中金光边框 / 悬停亮边
+    if selected:
+        pygame.draw.rect(surf, C.GOLD, r.inflate(2, 2), 3, border_radius=8)
+    elif hovered and affordable:
+        pygame.draw.rect(surf, (255, 246, 192), r, 2, border_radius=7)
+    else:
+        pygame.draw.rect(surf, (58, 46, 28), r, 2, border_radius=7)
 
 
+def _draw_belt_logo(surf, cx, cy, t):
+    pygame.draw.rect(surf, (64, 68, 76), (cx - 30, cy - 11, 60, 22), border_radius=11)
+    pygame.draw.rect(surf, (30, 32, 38), (cx - 30, cy - 11, 60, 22), 2, border_radius=11)
+    for i in range(6):
+        x = cx - 25 + (i * 10 + t * 24) % 52
+        pygame.draw.line(surf, (132, 138, 148), (x, cy - 8), (x, cy + 8), 2)
+    for gx in (cx - 21, cx + 21):
+        pygame.draw.circle(surf, (206, 164, 66), (gx, cy), 7)
+        pygame.draw.circle(surf, (96, 72, 24), (gx, cy), 3)
+
+
+def _draw_belt_strip(surf, strip: pygame.Rect, game):
+    pygame.draw.rect(surf, (36, 38, 44), strip, border_radius=10)
+    offset = (game.time * 42) % 20
+    for x in range(int(strip.x + 8 - offset), strip.right - 6, 20):
+        if x >= strip.x + 4:
+            pygame.draw.line(surf, (62, 66, 74), (x, strip.y + 4), (x - 4, strip.bottom - 4), 3)
+    pygame.draw.rect(surf, (22, 24, 28), strip, 3, border_radius=10)
+
+
+# ---------------- 底栏与原版右下角旗帜波次进度条 ----------------
 def _draw_progress(surf, game):
     rect = PROGRESS_RECT
     waves = game.waves
-    assets.draw_text(
-        surf,
-        assets.tr("wave", n=waves.wave_number, total=waves.wave_count),
-        (rect.centerx, rect.y - 18), 17, (238, 224, 190),
-    )
-    pygame.draw.rect(surf, (48, 32, 18), rect, border_radius=14)
+    label = assets.tr("wave_endless", n=waves.wave_number) if waves.endless \
+        else assets.tr("wave", n=waves.wave_number, total=waves.wave_count)
+    assets.draw_text(surf, label, (rect.x - 14, rect.centery), 16, (238, 232, 198),
+                     anchor="midright", bold=True, shadow=(1, 2, (14, 24, 10)))
+
+    # 进度槽金属木框（自右向左推进，还原原版僵尸向房屋行进方向）
+    pygame.draw.rect(surf, (22, 32, 16), rect.move(0, 2), border_radius=11)
+    pygame.draw.rect(surf, (88, 104, 68), rect, border_radius=11)
+    pygame.draw.rect(surf, (42, 54, 30), rect, 2, border_radius=11)
     inner = rect.inflate(-8, -8)
-    pygame.draw.rect(surf, (92, 70, 44), inner, border_radius=10)
+    pygame.draw.rect(surf, (32, 42, 24), inner, border_radius=7)
 
     fill_w = int(inner.width * waves.progress)
     if fill_w > 0:
-        fill = pygame.Rect(inner.x, inner.y, fill_w, inner.height)
-        pygame.draw.rect(surf, (142, 200, 82), fill, border_radius=10)
-        pygame.draw.rect(surf, (188, 230, 128), (fill.x, fill.y + 2, fill.width, 6), border_radius=4)
+        fill = pygame.Rect(inner.right - fill_w, inner.y, fill_w, inner.height)
+        pygame.draw.rect(surf, (124, 204, 58), fill, border_radius=7)
+        pygame.draw.rect(surf, (186, 242, 118), (fill.x, fill.y + 1, fill.width, 4), border_radius=2)
 
-    # 每波结束处的旗帜
-    for mark in waves.marks[:-1]:
-        x = inner.x + inner.width * mark
-        pygame.draw.line(surf, (54, 38, 22), (x, inner.y - 7), (x, inner.bottom + 7), 2)
-        pygame.draw.polygon(surf, (214, 78, 62), [(x, inner.y - 9), (x + 11, inner.y - 5), (x, inner.y - 1)])
-        pygame.draw.polygon(surf, (150, 44, 36), [(x, inner.y - 9), (x + 11, inner.y - 5), (x, inner.y - 1)], 1)
+    # 大波僵尸红旗标记（从右往左定位）
+    for mark in waves.flag_marks:
+        if mark >= 0.999:
+            continue
+        fx = inner.right - inner.width * mark
+        passed = waves.progress >= mark
+        lift = 5 if passed else 0
+        pygame.draw.line(surf, (214, 196, 152), (fx, inner.bottom + 2), (fx, inner.y - 10 - lift), 2)
+        pts = [(fx, inner.y - 10 - lift), (fx - 11, inner.y - 6 - lift), (fx, inner.y - 2 - lift)]
+        pygame.draw.polygon(surf, (224, 56, 46), pts)
+        pygame.draw.polygon(surf, (112, 22, 18), pts, 1)
 
-    # 进度指示的僵尸头
-    hx = inner.x + fill_w
-    hy = inner.centery
-    pygame.draw.circle(surf, (250, 246, 232), (int(hx), int(hy)), 12)
-    pygame.draw.circle(surf, (132, 158, 102), (int(hx), int(hy)), 10)
-    pygame.draw.circle(surf, (44, 46, 38), (int(hx - 3), int(hy - 2)), 2)
-    pygame.draw.circle(surf, (44, 46, 38), (int(hx + 3), int(hy - 2)), 2)
-    pygame.draw.rect(surf, (52, 40, 32), (hx - 4, hy + 4, 8, 3), border_radius=1)
+    # 最左端迷你红顶小房子终点徽记
+    hx_home = rect.left + 2
+    hy_home = rect.centery
+    pygame.draw.rect(surf, (232, 216, 184), (hx_home - 7, hy_home - 3, 13, 10), border_radius=1)
+    pygame.draw.polygon(surf, (192, 68, 46), [(hx_home - 9, hy_home - 2), (hx_home, hy_home - 10), (hx_home + 8, hy_home - 2)])
+    pygame.draw.polygon(surf, (78, 28, 18), [(hx_home - 9, hy_home - 2), (hx_home, hy_home - 10), (hx_home + 8, hy_home - 2)], 1)
+
+    # 行进中的立体僵尸头滑块
+    zx = max(inner.left + 8, inner.right - fill_w)
+    assets.draw_zombie_head(surf, zx, inner.centery, 9.5)
 
 
-# ---------------- 底栏 ----------------
 def hovered_key(game) -> str | None:
-    for i, key in enumerate(C.PLANT_ORDER):
+    for i, key in enumerate(game.cards()):
         if seed_rect(i).collidepoint(game.mouse_pos):
             return key
     if SHOVEL_RECT.collidepoint(game.mouse_pos):
         return "shovel"
+    if FOOD_PANEL.collidepoint(game.mouse_pos):
+        return "food"
     return None
 
 
 def draw_hint_bar(surf, game):
-    y = C.SCREEN_H - 24
+    y = C.SCREEN_H - 25
     key = game.selected or hovered_key(game)
     if key in C.PLANTS:
         spec = C.PLANTS[key]
-        text = f"{assets.plant_name(spec)} · {spec.cost} · {assets.plant_desc(spec)}"
+        cost = "" if game.mode == "conveyor" else f" · {spec.cost} {assets.tr('sun')}"
+        text = f"{assets.plant_name(spec)}{cost}  —  {assets.plant_desc(spec)}"
     elif key == "shovel":
-        text = f"{assets.tr('shovel')} · {assets.tr('shovel_desc')}"
+        text = f"{assets.tr('shovel')}  —  {assets.tr('shovel_desc')}"
+    elif key == "food":
+        text = f"{assets.tr('food')}  —  {assets.tr('food_desc')}"
     else:
-        text = f"{assets.tr('ctrl1')}    ·    {assets.tr('ctrl2')}"
-    assets.draw_text(surf, text, (C.SCREEN_W // 2, y), 17, (214, 230, 206))
+        text = f"{assets.tr('ctrl1')}   ·   {assets.tr('ctrl2')}"
 
-    assets.draw_text(surf, assets.tr("score", n=game.score), (24, y), 17, (196, 216, 186),
-                     anchor="midleft")
+    assets.draw_text(surf, text, (22, y), 15, (222, 236, 208),
+                     anchor="midleft", shadow=(1, 2, (10, 20, 8)))
     if game.audio.muted:
-        assets.draw_text(surf, "MUTE", (C.SCREEN_W - 24, y), 16, (220, 140, 130),
-                         anchor="midright", bold=True)
+        assets.draw_text(surf, "MUTED", (752, y), 14, (242, 138, 126),
+                         anchor="midright", bold=True, shadow=(1, 1, (20, 12, 12)))
+
+    _draw_progress(surf, game)
+    _draw_cursor_follower(surf, game)
 
 
-# ---------------- 菜单 ----------------
+def _draw_cursor_follower(surf, game):
+    """选中植物、铁铲或能量豆时，跟随鼠标指针显示灵动半透明手持图标。"""
+    if game.state != "playing" or game.selected is None:
+        return
+    mx, my = game.mouse_pos
+    if my < C.HUD_H and not game.dragging:
+        return
+    if game.selected == "shovel":
+        assets.draw_shovel_icon(surf, mx + 10, my - 10, 1.05)
+    elif game.selected == "food":
+        assets.draw_food_icon(surf, mx, my, 17, game.time)
+    elif game.selected in C.PLANTS:
+        img = assets.plant_sprite(game.selected, 0.82, shadow=False).copy()
+        img.set_alpha(210)
+        surf.blit(img, img.get_rect(center=(mx, my - 6)))
+
+
+# ---------------- 原版石碑与悬链木匾主菜单 ----------------
+_MODE_DESC = {
+    "adventure": "mode_adventure_desc",
+    "endless": "mode_endless_desc",
+    "conveyor": "mode_conveyor_desc",
+}
+
+
+def _get_menu_backdrop() -> pygame.Surface:
+    """一次性精绘主菜单黄昏庭院山坡、远景小屋、歪斜木栅栏与悬链大木匾背景。"""
+    global _menu_backdrop
+    if _menu_backdrop is not None:
+        return _menu_backdrop
+
+    bg = pygame.Surface((C.SCREEN_W, C.SCREEN_H))
+    rnd = random.Random(77)
+
+    # 1. 暮光蓝金渐变天空 + 放射晨曦光束
+    assets._vgrad(bg, (0, 0, C.SCREEN_W, 470), (44, 96, 168), (168, 216, 208))
+    beam_surf = pygame.Surface((C.SCREEN_W, 470), pygame.SRCALPHA)
+    cx_b, cy_b = C.SCREEN_W // 2, 180
+    for i in range(10):
+        a0 = -math.pi + i * math.pi / 9.5
+        a1 = a0 + 0.13
+        pts = [(cx_b, cy_b),
+               (cx_b + math.cos(a0) * 900, cy_b + math.sin(a0) * 700),
+               (cx_b + math.cos(a1) * 900, cy_b + math.sin(a1) * 700)]
+        pygame.draw.polygon(beam_surf, (255, 244, 186, 18), pts)
+    bg.blit(beam_surf, (0, 0))
+
+    # 云朵
+    for cx_c, cy_c, sc in ((190, 110, 1.0), (1010, 125, 1.15), (920, 260, 0.75), (260, 250, 0.8)):
+        for dx, dy, r in ((-26, 6, 22), (0, -4, 30), (28, 5, 24), (50, 10, 17)):
+            pygame.draw.circle(bg, (238, 248, 252), (int(cx_c + dx * sc), int(cy_c + dy * sc)), int(r * sc))
+
+    # 2. 左侧远景温馨小屋剪影与暖黄灯光窗 + 右侧歪斜木栅栏
+    house_c = (46, 72, 62)
+    pygame.draw.polygon(bg, house_c, [(24, 390), (24, 275), (156, 275), (156, 390)])
+    pygame.draw.polygon(bg, (62, 42, 44), [(8, 280), (90, 212), (174, 280)])
+    pygame.draw.rect(bg, (62, 42, 44), (126, 224, 20, 42))
+    for wx, wy in ((54, 298), (104, 298)):
+        pygame.draw.rect(bg, (255, 222, 116), (wx, wy, 26, 30), border_radius=2)
+        pygame.draw.line(bg, house_c, (wx + 13, wy), (wx + 13, wy + 30), 2)
+        pygame.draw.line(bg, house_c, (wx, wy + 15), (wx + 26, wy + 15), 2)
+
+    # 远景树影与歪斜木栅栏
+    for tx in range(180, 1180, 74):
+        pygame.draw.circle(bg, (52, 108, 56), (tx, 395), rnd.randint(34, 54))
+    pygame.draw.line(bg, (78, 54, 34), (830, 368), (1185, 392), 6)
+    pygame.draw.line(bg, (78, 54, 34), (830, 394), (1185, 416), 6)
+    for px in range(845, 1180, 34):
+        tilt = rnd.randint(-5, 5)
+        pygame.draw.line(bg, (108, 76, 46), (px + tilt, 344), (px - tilt, 426), 11)
+        pygame.draw.line(bg, (138, 98, 60), (px + tilt - 2, 344), (px - tilt - 2, 426), 3)
+
+    # 3. 层叠起伏的前院大草坡
+    pygame.draw.ellipse(bg, (68, 138, 42), (-140, 360, 960, 340))
+    pygame.draw.ellipse(bg, (62, 128, 38), (420, 368, 940, 340))
+    pygame.draw.ellipse(bg, (92, 172, 48), (-120, 415, 1440, 440))
+    pygame.draw.ellipse(bg, (74, 148, 38), (-100, 520, 1400, 340))
+    for _ in range(220):
+        gx = rnd.randint(16, C.SCREEN_W - 16)
+        gy = rnd.randint(430, C.SCREEN_H - 18)
+        gc = (116, 196, 62) if rnd.random() < 0.5 else (56, 122, 30)
+        for k in (-2, 0, 2):
+            pygame.draw.line(bg, gc, (gx + k, gy), (gx + k * 2, gy - rnd.randint(5, 10)), 1)
+
+    # 4. 顶部铁链悬挂的巨型实木主标题匾额
+    for cx_chain in (370, 830):
+        for cy_link in range(0, 46, 11):
+            pygame.draw.ellipse(bg, (42, 46, 54), (cx_chain - 6, cy_link, 12, 15), 3)
+            pygame.draw.ellipse(bg, (148, 156, 168), (cx_chain - 5, cy_link + 1, 10, 13), 1)
+    sign = pygame.Rect(284, 34, 632, 184)
+    _draw_wood_frame(bg, sign, radius=18, rivets=True)
+    plaque = sign.inflate(-24, -24)
+    _draw_recessed_well(bg, plaque, radius=12, fill=(54, 32, 16))
+    # 木匾四角缠绕藤叶装饰
+    for lx, ly, la in ((sign.left + 18, sign.top + 20, 0.5), (sign.right - 18, sign.top + 20, 2.6),
+                       (sign.left + 22, sign.bottom - 16, -0.5), (sign.right - 22, sign.bottom - 16, -2.6)):
+        assets._plump_leaf(bg, lx, ly, la, 28, 14)
+
+    _menu_backdrop = bg
+    return bg
+
+
+def _draw_tombstone_button(surf, rect: pygame.Rect, mode: str, index: int, hovered: bool, game):
+    """原版标志性的圆拱雕刻石碑模式选择按钮。"""
+    r = rect.move(0, -5 if hovered else 0)
+    # 石碑投影
+    surf.blit(tinted((r.w - 8, 22), (16, 32, 12), 120), (r.x + 8, rect.bottom - 8))
+
+    # 圆拱墓碑外轮廓点集
+    arch_r = r.w // 2 - 6
+    cx = r.centerx
+    arch_cy = r.top + arch_r + 6
+    pts = [(r.left + 10, r.bottom)]
+    for i in range(19):
+        a = math.pi + i * math.pi / 18
+        pts.append((cx + math.cos(a) * arch_r, arch_cy + math.sin(a) * (arch_r * 0.78)))
+    pts.append((r.right - 10, r.bottom))
+
+    # 石碑立体双层倒角与青苔裂纹
+    outer_c = (255, 222, 98) if hovered else (42, 48, 56)
+    body_c = (138, 146, 160) if hovered else (118, 126, 138)
+    hi_c = (196, 206, 220) if hovered else (168, 176, 190)
+    dark_c = (78, 84, 96)
+
+    pygame.draw.polygon(surf, dark_c, [(px + 4, py + 3) for px, py in pts])
+    pygame.draw.polygon(surf, body_c, pts)
+    pygame.draw.lines(surf, hi_c, False, pts[1:13], 4)
+    pygame.draw.polygon(surf, outer_c, pts, 4 if hovered else 3)
+
+    # 石碑裂纹与青苔斑块
+    pygame.draw.lines(surf, (76, 82, 92), False,
+                      [(r.left + 22, r.top + 86), (r.left + 36, r.top + 94), (r.left + 31, r.top + 104)], 2)
+    pygame.draw.circle(surf, (78, 136, 52), (r.left + 24, r.bottom - 18), 9)
+    pygame.draw.circle(surf, (86, 148, 56), (r.right - 26, r.bottom - 14), 11)
+
+    # 碑顶圆形浮雕徽章
+    med_y = r.top + 52
+    pygame.draw.circle(surf, (68, 74, 86), (cx, med_y), 25)
+    pygame.draw.circle(surf, (92, 100, 114), (cx, med_y), 22)
+    if mode == "adventure":
+        assets.draw_sun_icon(surf, cx, med_y, game.menu_time, 14)
+    elif mode == "endless":
+        assets.draw_zombie_head(surf, cx, med_y, 14)
+    else:
+        _draw_belt_logo(surf, cx, med_y, game.menu_time)
+
+    # 碑面深色内凹铭文石槽
+    tablet = pygame.Rect(r.x + 22, r.top + 86, r.w - 44, 96)
+    pygame.draw.rect(surf, (58, 64, 74), tablet, border_radius=10)
+    pygame.draw.rect(surf, (176, 186, 200) if hovered else (86, 94, 106), tablet, 2, border_radius=10)
+
+    title_c = (255, 232, 118) if hovered else (244, 246, 250)
+    t_size = 26 if assets.LANG == "zh" else 20
+    assets.draw_text(surf, f"{index + 1}. {assets.tr('mode_' + mode)}",
+                     (cx, tablet.y + 30), t_size, title_c, bold=True,
+                     outline=(2, (28, 32, 38)))
+    assets.draw_text(surf, assets.tr(_MODE_DESC[mode]),
+                     (cx, tablet.y + 66), 13, (206, 218, 228))
+
+    if mode == "endless":
+        best = game.save.get("endless_wave", 0)
+        if best:
+            badge = pygame.Rect(r.x + 28, r.bottom - 36, r.w - 56, 22)
+            pygame.draw.rect(surf, (46, 58, 36), badge, border_radius=6)
+            pygame.draw.rect(surf, (148, 198, 92), badge, 1, border_radius=6)
+            assets.draw_text(surf, assets.tr("best", wave=best, score=game.save.get("endless_score", 0)),
+                             badge.center, 12, C.GOLD, bold=True)
+
+    # 石碑底部掩映草丛簇
+    for gx_off in range(-r.w // 2 + 16, r.w // 2 - 12, 22):
+        gx = cx + gx_off
+        gy = rect.bottom + 2
+        pygame.draw.polygon(surf, (46, 108, 26), [(gx - 8, gy), (gx - 2, gy - 14), (gx + 5, gy)])
+        pygame.draw.polygon(surf, (88, 168, 44), [(gx - 3, gy), (gx + 4, gy - 16), (gx + 10, gy)])
+
+
 def draw_menu(surf, game):
-    surf.blit(tinted((C.SCREEN_W, C.SCREEN_H), (8, 22, 10), 148), (0, 0))
+    surf.blit(_get_menu_backdrop(), (0, 0))
     t = game.menu_time
 
-    assets.draw_plant(surf, "peashooter", 296, 492, t)
-    assets.draw_plant(surf, "sunflower", 982, 330, t * 0.8)
-    assets.draw_plant(surf, "wallnut", 1000, 652, t * 0.5)
-    assets.draw_zombie(surf, 1092, 566, "cone", t, eating=False)
-    assets.draw_zombie(surf, 170, 596, "normal", t * 1.1)
-    assets.draw_sun_icon(surf, 330, 580, t, 20)
+    # 大木匾上的原版金叶立体描边标题
+    title_size = 66 if assets.LANG == "zh" else 48
+    assets.draw_text(surf, assets.tr("title"), (C.SCREEN_W // 2, 104), title_size,
+                     (255, 220, 72), bold=True,
+                     shadow=(0, 6, (28, 16, 8)), outline=(4, (62, 34, 12)))
+    ribbon = pygame.Rect(C.SCREEN_W // 2 - 190, 154, 380, 34)
+    pygame.draw.rect(surf, (46, 98, 34), ribbon, border_radius=10)
+    pygame.draw.rect(surf, (146, 212, 92), ribbon, 2, border_radius=10)
+    assets.draw_text(surf, assets.tr("subtitle"), ribbon.center, 17, (242, 252, 224), bold=True)
 
-    title_size = 76 if assets.LANG == "zh" else 54
-    assets.draw_text(surf, assets.tr("title"), (C.SCREEN_W // 2, 198), title_size, C.GOLD,
-                     bold=True, shadow=(4, 5, (24, 44, 18)))
-    assets.draw_text(surf, assets.tr("subtitle"), (C.SCREEN_W // 2, 268), 24, (206, 226, 196))
-    pygame.draw.line(surf, (120, 170, 96), (C.SCREEN_W // 2 - 180, 306),
-                     (C.SCREEN_W // 2 + 180, 306), 2)
-    assets.draw_text(surf, assets.tr("menu_hint"), (C.SCREEN_W // 2, 346), 24, (244, 240, 218))
+    assets.draw_text(surf, assets.tr("menu_hint"), (C.SCREEN_W // 2, 258), 21,
+                     (250, 248, 228), bold=True, outline=(2, (26, 48, 22)))
 
-    draw_button(surf, START_BUTTON, assets.tr("start"), START_BUTTON.collidepoint(game.mouse_pos))
+    # 三座圆拱石碑模式按钮
+    for i, (mode, rect) in enumerate(MODE_BUTTONS.items()):
+        _draw_tombstone_button(surf, rect, mode, i, rect.collidepoint(game.mouse_pos), game)
 
-    assets.draw_text(surf, assets.tr("ctrl1"), (C.SCREEN_W // 2, 588), 18, (196, 214, 188))
-    assets.draw_text(surf, assets.tr("ctrl2"), (C.SCREEN_W // 2, 620), 18, (196, 214, 188))
+    # 草坡两侧鲜活摇曳的经典植物与蹒跚西装僵尸对峙布景
+    assets.draw_plant(surf, "sunflower", 72, 512, t * 0.95)
+    assets.draw_plant(surf, "peashooter", 118, 622, t * 1.1)
+    assets.draw_plant(surf, "wallnut", 232, 648, t * 0.8)
+    assets.draw_plant(surf, "chomper", 346, 656, t * 1.05)
+    assets.draw_sun_icon(surf, 152, 466 + math.sin(t * 2.2) * 5, t, 19)
+
+    assets.draw_zombie(surf, 1118, 496, "flag", t * 0.9)
+    assets.draw_zombie(surf, 1068, 632, "cone", t * 1.05)
+    assets.draw_zombie(surf, 948, 650, "paper", t * 0.85)
+
+    # 底部木牌操作提示条
+    bar = pygame.Rect(270, 694, 660, 52)
+    surf.blit(tinted((bar.w, bar.h), (16, 34, 14), 170), bar.topleft)
+    pygame.draw.rect(surf, (96, 146, 68), bar, 2, border_radius=10)
+    assets.draw_text(surf, assets.tr("ctrl1"), (bar.centerx, bar.y + 16), 14, (226, 242, 212))
+    assets.draw_text(surf, assets.tr("ctrl2"), (bar.centerx, bar.y + 36), 13, (186, 214, 172))
     if game.audio.muted:
-        assets.draw_text(surf, "MUTE", (C.SCREEN_W - 24, C.SCREEN_H - 20), 16,
-                         (220, 140, 130), anchor="midright", bold=True)
+        assets.draw_text(surf, "MUTED", (C.SCREEN_W - 24, C.SCREEN_H - 20), 15,
+                         (242, 138, 126), anchor="midright", bold=True, outline=(2, (24, 12, 12)))
+
+
+# ---------------- 原版石板木框暂停与结算弹窗 ----------------
+def _draw_stone_dialog(surf, rect: pygame.Rect):
+    surf.blit(tinted((C.SCREEN_W, C.SCREEN_H), (8, 16, 10), 162), (0, 0))
+    surf.blit(tinted((rect.w, rect.h), (0, 0, 0), 130), (rect.x + 4, rect.y + 8))
+    # 外层厚重雕花石板框 + 内层深色石槽
+    pygame.draw.rect(surf, (38, 42, 50), rect, border_radius=20)
+    inner_stone = rect.inflate(-6, -6)
+    assets._vgrad(surf, inner_stone, (124, 132, 148), (82, 90, 104))
+    pygame.draw.rect(surf, (176, 186, 202), inner_stone, 2, border_radius=17)
+
+    # 顶部木质横匾头饰
+    header = pygame.Rect(rect.x + 28, rect.y - 18, rect.w - 56, 48)
+    _draw_wood_frame(surf, header, radius=12, rivets=True)
+
+    well = rect.inflate(-32, -46).move(0, 10)
+    pygame.draw.rect(surf, (42, 48, 58), well, border_radius=14)
+    pygame.draw.rect(surf, (28, 32, 40), well, 3, border_radius=14)
+    return header, well
 
 
 def draw_pause(surf, game):
-    surf.blit(tinted((C.SCREEN_W, C.SCREEN_H), (6, 18, 8), 150), (0, 0))
-    assets.draw_text(surf, assets.tr("paused"), (C.SCREEN_W // 2, 320), 64, C.GOLD,
-                     bold=True, shadow=(3, 4, (20, 36, 14)))
-    assets.draw_text(surf, assets.tr("resume"), (C.SCREEN_W // 2, 396), 24, (232, 238, 220))
-    assets.draw_text(surf, assets.tr("ctrl2"), (C.SCREEN_W // 2, 448), 18, (188, 206, 180))
+    box = pygame.Rect(360, 190, 480, 376)
+    header, well = _draw_stone_dialog(surf, box)
+    assets.draw_text(surf, assets.tr("paused"), header.center, 24, C.GOLD, bold=True,
+                     outline=(2, (36, 20, 8)))
+    assets.draw_text(surf, assets.tr("resume"), (well.centerx, well.y + 44), 19, (226, 236, 244))
+    assets.draw_text(surf, assets.tr("ctrl2"), (well.centerx, well.y + 78), 13, (172, 186, 198))
+
+    draw_button(surf, PAUSE_RESUME_BTN, assets.tr("resume_btn"),
+                PAUSE_RESUME_BTN.collidepoint(game.mouse_pos), size=22)
+    draw_button(surf, PAUSE_RESTART_BTN, assets.tr("restart"),
+                PAUSE_RESTART_BTN.collidepoint(game.mouse_pos), size=22, tone="stone")
+    draw_button(surf, PAUSE_MENU_BTN, assets.tr("to_menu"),
+                PAUSE_MENU_BTN.collidepoint(game.mouse_pos), size=22, tone="stone")
 
 
 def draw_end(surf, game, victory: bool):
-    surf.blit(tinted((C.SCREEN_W, C.SCREEN_H), (8, 16, 10), 168), (0, 0))
-    color = C.GOLD if victory else (255, 132, 112)
-    size = 64 if assets.LANG == "zh" else 50
+    box = pygame.Rect(306, 184, 588, 396)
+    header, well = _draw_stone_dialog(surf, box)
+    if victory:
+        assets.draw_text(surf, "VICTORY" if assets.LANG != "zh" else "胜利凯旋",
+                         header.center, 22, C.GOLD, bold=True, outline=(2, (36, 20, 8)))
+    else:
+        assets.draw_text(surf, "GAME OVER" if assets.LANG != "zh" else "防线失守",
+                         header.center, 22, (255, 138, 122), bold=True, outline=(2, (36, 20, 8)))
+
+    # 奖杯向日葵 / 失败僵尸徽记
+    if victory:
+        pygame.draw.circle(surf, (232, 182, 48), (well.centerx, well.y + 52), 32)
+        pygame.draw.circle(surf, (255, 228, 118), (well.centerx, well.y + 52), 27)
+        assets.draw_window_icon(surf, well.centerx, well.y + 52, 20)
+    else:
+        pygame.draw.circle(surf, (72, 52, 62), (well.centerx, well.y + 52), 30)
+        assets.draw_zombie_head(surf, well.centerx, well.y + 52, 20)
+
+    color = C.GOLD if victory else (255, 122, 104)
+    size = 38 if assets.LANG == "zh" else 30
     assets.draw_text(surf, assets.tr("victory" if victory else "defeat"),
-                     (C.SCREEN_W // 2, 248), size, color, bold=True, shadow=(4, 5, (18, 26, 12)))
-    sub = assets.tr("victory_sub" if victory else "defeat_sub")
-    assets.draw_text(surf, sub, (C.SCREEN_W // 2, 320), 24, (232, 238, 220))
-    assets.draw_text(surf, assets.tr("score", n=game.score), (C.SCREEN_W // 2, 376), 26,
-                     (206, 226, 196), bold=True)
+                     (well.centerx, well.y + 112), size, color, bold=True,
+                     outline=(3, (24, 16, 14)))
+
     waves = game.waves
-    assets.draw_text(surf, assets.tr("wave", n=waves.wave_number, total=waves.wave_count),
-                     (C.SCREEN_W // 2, 412), 18, (176, 196, 172))
+    sub = assets.tr("survived", n=max(0, waves.index)) if waves.endless \
+        else assets.tr("victory_sub" if victory else "defeat_sub")
+    assets.draw_text(surf, sub, (well.centerx, well.y + 158), 18, (226, 234, 240))
+
+    stat_box = pygame.Rect(well.x + 56, well.y + 186, well.w - 112, 74)
+    pygame.draw.rect(surf, (30, 36, 44), stat_box, border_radius=10)
+    pygame.draw.rect(surf, (78, 88, 104), stat_box, 2, border_radius=10)
+    assets.draw_text(surf, assets.tr("score", n=game.score), (stat_box.centerx, stat_box.y + 24), 23,
+                     (198, 242, 164), bold=True)
+    if waves.endless:
+        if game.new_record:
+            assets.draw_text(surf, assets.tr("new_best"), (stat_box.centerx, stat_box.y + 52), 19,
+                             C.GOLD, bold=True)
+        else:
+            assets.draw_text(surf, assets.tr("best", wave=game.save.get("endless_wave", 0),
+                                             score=game.save.get("endless_score", 0)),
+                             (stat_box.centerx, stat_box.y + 52), 15, (176, 192, 204))
+    else:
+        assets.draw_text(surf, assets.tr("wave", n=waves.wave_number, total=waves.wave_count),
+                         (stat_box.centerx, stat_box.y + 52), 16, (176, 192, 204))
+
     draw_button(surf, RESTART_BUTTON, assets.tr("restart"),
-                RESTART_BUTTON.collidepoint(game.mouse_pos), size=26)
+                RESTART_BUTTON.collidepoint(game.mouse_pos), size=23)
+    draw_button(surf, MENU_BUTTON, assets.tr("to_menu"),
+                MENU_BUTTON.collidepoint(game.mouse_pos), size=23, tone="stone")

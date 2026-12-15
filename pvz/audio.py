@@ -108,6 +108,18 @@ class Audio:
             _tone(0.45, 110, 104, 0.25, shape="saw", release=0.2),
         )))
         add("error", self._sound(_tone(0.14, 180, 150, 0.2, shape="square")))
+        add("chomp", self._sound(_join(
+            _mix_layers(_noise(0.08, 0.4, 0.4), _tone(0.08, 140, 90, 0.25, shape="square")),
+            _mix_layers(_noise(0.10, 0.45, 0.35), _tone(0.10, 110, 60, 0.3, shape="square")),
+        )))
+        add("jump", self._sound(_tone(0.22, 300, 760, 0.18, shape="square", release=0.1)))
+        add("fire", self._sound(_mix_layers(
+            _noise(0.7, 0.45, 0.2), _tone(0.7, 220, 90, 0.2, shape="saw", release=0.3)
+        )))
+        add("food", self._sound(_join(
+            _tone(0.06, 660, 660, 0.16), _tone(0.06, 880, 880, 0.16),
+            _tone(0.06, 1100, 1100, 0.16), _tone(0.12, 1320, 1760, 0.16),
+        )))
         add("lose", self._sound(_join(
             _tone(0.3, 330, 300, 0.24, shape="saw"),
             _tone(0.3, 262, 250, 0.24, shape="saw"),

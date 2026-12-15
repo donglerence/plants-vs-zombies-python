@@ -1,6 +1,6 @@
-"""程序化绘制：字体、大肥鱼、僵尸、阳光、割草机与草坪背景。
+"""程序化 2.5D 绘制：字体、原版经典植物、西装僵尸、阳光、能量豆、割草机与前院庭院场景。
 
-游戏不依赖任何外部美术资源，所有图形都由 pygame 图元实时绘制。
+游戏不依赖任何外部美术资源，所有图形都由 pygame 多层光影图元与 2x 超采样实时/缓存绘制。
 """
 
 from __future__ import annotations
@@ -13,11 +13,111 @@ import pygame
 
 from . import config as C
 
+
+# ---------------- 抗锯齿绘制层 ----------------
+class _Draw:
+    """`pygame.draw` 的超采样薄封装。
+
+    平时原样转发；在 `_ssaa` 里把所有坐标与线宽放大到高分辨率缓冲上绘制，
+    再通过 `smoothscale` 双线性缩小回目标画布，获得柔和抗锯齿边缘与细腻体积光影。
+    """
+
+    def __init__(self) -> None:
+        self.active = False
+        self.s = 1.0
+        self.ox = 0.0
+        self.oy = 0.0
+
+    def begin(self, s: float, ox: float, oy: float) -> None:
+        self.active, self.s, self.ox, self.oy = True, s, ox, oy
+
+    def end(self) -> None:
+        self.active, self.s, self.ox, self.oy = False, 1.0, 0.0, 0.0
+
+    def _pt(self, p):
+        return ((p[0] - self.ox) * self.s, (p[1] - self.oy) * self.s)
+
+    def _w(self, w):
+        return max(1, int(round(w * self.s))) if w else 0
+
+    def _rect(self, r):
+        x, y, w, h = r
+        return ((x - self.ox) * self.s, (y - self.oy) * self.s, w * self.s, h * self.s)
+
+    def _kw(self, kw):
+        return {k: (int(round(v * self.s)) if v > 0 else v) for k, v in kw.items()}
+
+    def circle(self, surf, color, center, radius, width=0, **kw):
+        if not self.active:
+            return pygame.draw.circle(surf, color, center, max(1, radius), width, **kw)
+        return pygame.draw.circle(surf, color, self._pt(center), max(1, radius * self.s),
+                                  self._w(width), **self._kw(kw))
+
+    def polygon(self, surf, color, points, width=0):
+        if not self.active:
+            return pygame.draw.polygon(surf, color, points, width)
+        return pygame.draw.polygon(surf, color, [self._pt(p) for p in points], self._w(width))
+
+    def line(self, surf, color, a, b, width=1):
+        if not self.active:
+            return pygame.draw.line(surf, color, a, b, width)
+        return pygame.draw.line(surf, color, self._pt(a), self._pt(b), self._w(width))
+
+    def lines(self, surf, color, closed, points, width=1):
+        if not self.active:
+            return pygame.draw.lines(surf, color, closed, points, width)
+        return pygame.draw.lines(surf, color, closed, [self._pt(p) for p in points], self._w(width))
+
+    def rect(self, surf, color, rect, width=0, **kw):
+        if not self.active:
+            return pygame.draw.rect(surf, color, rect, width, **kw)
+        return pygame.draw.rect(surf, color, self._rect(rect), self._w(width), **self._kw(kw))
+
+    def ellipse(self, surf, color, rect, width=0):
+        if not self.active:
+            return pygame.draw.ellipse(surf, color, rect, width)
+        return pygame.draw.ellipse(surf, color, self._rect(rect), self._w(width))
+
+
+_pd = _Draw()
+SSAA = 2
+_frame_cache: dict[tuple, pygame.Surface] = {}
+
+
+def _ssaa(surf, ax, ay, left, right, up, down, fn, *args, size=1.0, bg=(56, 92, 40),
+          cache_key=None, **kw):
+    """把 `fn(tmp, *args)` 以 2x 超采样绘制后缩小贴到 `surf`，支持量化帧缓存。"""
+    if _pd.active:
+        return fn(surf, *args, **kw)
+    dest = (int(round(ax - left * size)), int(round(ay - up * size)))
+    if cache_key is not None:
+        cached = _frame_cache.get(cache_key)
+        if cached is not None:
+            surf.blit(cached, dest)
+            return
+    out_w = max(1, int((left + right) * size))
+    out_h = max(1, int((up + down) * size))
+    s = SSAA * size
+    tmp = pygame.Surface((int(out_w * SSAA), int(out_h * SSAA)), pygame.SRCALPHA)
+    tmp.fill((*bg, 0))
+    _pd.begin(s, ax - left, ay - up)
+    try:
+        fn(tmp, *args, **kw)
+    finally:
+        _pd.end()
+    small = pygame.transform.smoothscale(tmp, (out_w, out_h))
+    if cache_key is not None:
+        if len(_frame_cache) >= 1200:
+            _frame_cache.clear()
+        _frame_cache[cache_key] = small
+    surf.blit(small, dest)
+
+
 # ---------------- 字体 ----------------
 _FONT_CANDIDATES = (
-    "/System/Library/Fonts/Hiragino Sans GB.ttc",
     "/System/Library/Fonts/PingFang.ttc",
     "/System/Library/Fonts/STHeiti Medium.ttc",
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
     "/System/Library/Fonts/STHeiti Light.ttc",
     "/System/Library/Fonts/Supplemental/Songti.ttc",
     "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
@@ -63,7 +163,6 @@ def font(size: int, bold: bool = False) -> pygame.font.Font:
 
 
 def tr(key: str, **kwargs) -> str:
-    """读取本地化文案。"""
     return C.text(key, LANG, **kwargs)
 
 
@@ -88,132 +187,43 @@ def draw_text(
     anchor: str = "center",
     bold: bool = False,
     shadow: tuple[int, int, tuple[int, int, int]] | None = None,
+    outline: tuple[int, tuple[int, int, int]] | None = None,
 ) -> pygame.Rect:
-    img = font(size, bold).render(content, True, color)
+    f = font(size, bold)
+    img = f.render(content, True, color)
     rect = img.get_rect(**{anchor: (int(pos[0]), int(pos[1]))})
     if shadow is not None:
         dx, dy, scolor = shadow
-        simg = font(size, bold).render(content, True, scolor)
+        simg = f.render(content, True, scolor)
         surf.blit(simg, rect.move(dx, dy))
+    if outline is not None:
+        ow, ocolor = outline
+        oimg = f.render(content, True, ocolor)
+        for ox in (-ow, 0, ow):
+            for oy in (-ow, 0, ow):
+                if ox or oy:
+                    surf.blit(oimg, rect.move(ox, oy))
     surf.blit(img, rect)
     return rect
 
 
-# ---------------- 颜色工具 ----------------
+# ---------------- 2.5D 颜色与立体着色原语 ----------------
 def _mix(a, b, k: float):
     k = max(0.0, min(1.0, k))
-    return (int(a[0] + (b[0] - a[0]) * k), int(a[1] + (b[1] - a[1]) * k), int(a[2] + (b[2] - a[2]) * k))
+    return (
+        int(a[0] + (b[0] - a[0]) * k),
+        int(a[1] + (b[1] - a[1]) * k),
+        int(a[2] + (b[2] - a[2]) * k),
+    )
 
 
 def _with_flash(color, flash: float):
-    return _mix(color, C.WHITE, min(1.0, flash) * 0.5)
+    if flash <= 0:
+        return color
+    return _mix(color[:3], C.WHITE, min(1.0, flash) * 0.52)
 
 
-def _ellipse_points(cx: float, cy: float, rx: float, ry: float, angle: float = 0.0, n: int = 18):
-    ca, sa = math.cos(angle), math.sin(angle)
-    pts = []
-    for i in range(n):
-        th = 2 * math.pi * i / n
-        x, y = rx * math.cos(th), ry * math.sin(th)
-        pts.append((cx + x * ca - y * sa, cy + x * sa + y * ca))
-    return pts
-
-
-def _leaf(surf, x, y, angle, length, width, color, outline=None):
-    cx = x + math.cos(angle) * length * 0.5
-    cy = y + math.sin(angle) * length * 0.5
-    pts = _ellipse_points(cx, cy, length * 0.55, width * 0.5, angle)
-    pygame.draw.polygon(surf, color, pts)
-    if outline:
-        pygame.draw.polygon(surf, outline, pts, 2)
-
-
-def _shadow(surf, cx, cy, rx=28, ry=8):
-    pts = _ellipse_points(cx, cy, rx, ry)
-    pygame.draw.polygon(surf, (74, 128, 50), pts)
-
-
-# ---------------- 阳光 ----------------
-def draw_sun_icon(surf, cx, cy, t=0.0, radius=22.0, scale=1.0):
-    r = radius * scale
-    for i in range(10):
-        a = t * 0.7 + i * math.pi / 5
-        x0, y0 = cx + math.cos(a) * r * 1.02, cy + math.sin(a) * r * 1.02
-        x1, y1 = cx + math.cos(a) * r * 1.42, cy + math.sin(a) * r * 1.42
-        pygame.draw.line(surf, (255, 214, 74), (x0, y0), (x1, y1), max(2, int(r * 0.15)))
-    pygame.draw.circle(surf, C.SUN_YELLOW, (int(cx), int(cy)), int(r))
-    pygame.draw.circle(surf, (255, 232, 120), (int(cx), int(cy)), int(r * 0.76))
-    pygame.draw.circle(surf, (255, 250, 205), (int(cx - r * 0.26), int(cy - r * 0.28)), max(2, int(r * 0.3)))
-    pygame.draw.circle(surf, (226, 168, 32), (int(cx), int(cy)), int(r), 2)
-
-
-def draw_bubble(surf, x, y, t=0.0, snow=False):
-    """发射物：普通泡泡或冰霜泡泡（绘制在豌豆实体的位置上）。"""
-    if snow:
-        edge, fill, shine = (110, 188, 232), (208, 242, 255), (252, 254, 255)
-    else:
-        edge, fill, shine = (77, 107, 254), (176, 200, 255), (246, 250, 255)
-    r = 8
-    pygame.draw.circle(surf, fill, (int(x), int(y)), r)
-    pygame.draw.circle(surf, edge, (int(x), int(y)), r, 2)
-    pygame.draw.circle(surf, shine, (int(x - 2), int(y - 2)), 3)
-    for i in range(2):
-        a = t * 5.0 + i * math.pi
-        pygame.draw.circle(surf, fill,
-                           (int(x - 9 + math.cos(a) * 2), int(y + 2 + math.sin(a) * 3)), 2 if i == 0 else 1)
-    if snow:
-        pygame.draw.line(surf, shine, (int(x), int(y) - 4), (int(x), int(y) + 4), 1)
-        pygame.draw.line(surf, shine, (int(x) - 4, int(y)), (int(x) + 4, int(y)), 1)
-
-
-# ---------------- 植物：DeepSeek 大肥鱼 ----------------
-# 六种植物共用同一只蓝色大肥鱼的角色设定，通过不同姿势区分功能。
-FISH_BLUE = (77, 107, 254)
-FISH_BLUE_DARK = (44, 62, 178)
-FISH_BLUE_LIGHT = (132, 156, 255)
-FISH_BELLY = (238, 245, 255)
-FISH_ICE = (180, 238, 255)
-FISH_ICE_DARK = (92, 168, 212)
-FISH_ICE_LIGHT = (232, 250, 255)
-FISH_ICE_BELLY = (244, 251, 255)
-FISH_RED = (236, 92, 82)
-FISH_RED_DARK = (168, 46, 54)
-FISH_RED_LIGHT = (255, 150, 128)
-FISH_RED_BELLY = (255, 216, 200)
-INK = (28, 36, 66)
-BLUSH = (255, 164, 176)
-
-
-def draw_plant(surf, kind: str, cx: float, cy: float, t: float = 0.0,
-               hp_ratio: float = 1.0, flash: float = 0.0, shadow: bool = True):
-    if shadow:
-        _shadow(surf, cx, cy + 44, 29, 7)
-    if kind == "sunflower":
-        _draw_sunfish(surf, cx, cy, t, flash)
-    elif kind == "peashooter":
-        _draw_bubblefish(surf, cx, cy, t, flash)
-    elif kind == "snowpea":
-        _draw_bubblefish(surf, cx, cy, t, flash, snow=True)
-    elif kind == "repeater":
-        _draw_bubblefish(surf, cx, cy, t, flash, double=True)
-    elif kind == "wallnut":
-        _draw_puffyfish(surf, cx, cy, t, hp_ratio, flash)
-    elif kind == "cherrybomb":
-        _draw_pufferbomb(surf, cx, cy, t, flash)
-
-
-def draw_fish_icon(surf, cx, cy, r: float = 10.0) -> None:
-    """窗口图标用的简化鱼头。"""
-    tail = [(cx - r * 0.7, cy), (cx - r * 1.45, cy - r * 0.7), (cx - r * 1.45, cy + r * 0.7)]
-    pygame.draw.polygon(surf, FISH_BLUE_DARK, tail)
-    pygame.draw.circle(surf, FISH_BLUE_DARK, (int(cx), int(cy)), int(r))
-    pygame.draw.circle(surf, FISH_BLUE, (int(cx), int(cy)), int(r - 2))
-    pygame.draw.circle(surf, FISH_BELLY, (int(cx + r * 0.18), int(cy + r * 0.38)), int(r * 0.5))
-    pygame.draw.circle(surf, C.WHITE, (int(cx + r * 0.3), int(cy - r * 0.25)), max(2, int(r * 0.28)))
-    pygame.draw.circle(surf, INK, (int(cx + r * 0.36), int(cy - r * 0.25)), max(1, int(r * 0.15)))
-
-
-def _rot(pts, cx, cy, angle):
+def _rot(pts, cx: float, cy: float, angle: float):
     if not angle:
         return pts
     ca, sa = math.cos(angle), math.sin(angle)
@@ -224,451 +234,1376 @@ def _rot(pts, cx, cy, angle):
     return out
 
 
-def _fish_tail(surf, x, y, t, color, dark, size=1.0, angle=0.0, phase=0.0):
-    wobble = math.sin(t * 4.0 + phase) * 5.0 * size
-    outer = [
-        (x, y),
-        (x - 20 * size, y - 15 * size + wobble),
-        (x - 12 * size, y),
-        (x - 20 * size, y + 15 * size + wobble),
-    ]
-    inner = [
-        (x, y),
-        (x - 15 * size, y - 10 * size + wobble),
-        (x - 9 * size, y),
-        (x - 15 * size, y + 10 * size + wobble),
-    ]
-    pygame.draw.polygon(surf, dark, _rot(outer, x, y, angle))
-    pygame.draw.polygon(surf, color, _rot(inner, x, y, angle))
+def _ellipse_points(cx: float, cy: float, rx: float, ry: float, angle: float = 0.0, n: int = 22):
+    ca, sa = math.cos(angle), math.sin(angle)
+    pts = []
+    for i in range(n):
+        th = 2 * math.pi * i / n
+        x, y = rx * math.cos(th), ry * math.sin(th)
+        pts.append((cx + x * ca - y * sa, cy + x * sa + y * ca))
+    return pts
 
 
-def _fish_fin(surf, x, y, angle, length, width, color, dark):
-    nx, ny = -math.sin(angle), math.cos(angle)
-    tip = (x + math.cos(angle) * length, y + math.sin(angle) * length)
-    outer = [(x + nx * width, y + ny * width), tip, (x - nx * width, y - ny * width)]
-    inner = [
-        (x + nx * width * 0.55, y + ny * width * 0.55),
-        (x + math.cos(angle) * length * 0.85, y + math.sin(angle) * length * 0.85),
-        (x - nx * width * 0.55, y - ny * width * 0.55),
-    ]
-    pygame.draw.polygon(surf, dark, outer)
-    pygame.draw.polygon(surf, color, inner)
-
-
-def _fish_body(surf, cx, cy, rx, ry, body, belly, dark, light, flash, angle=0.0):
-    body = _with_flash(body, flash)
-    belly = _with_flash(belly, flash)
-    dark = _with_flash(dark, flash)
-    light = _with_flash(light, flash)
-    pygame.draw.polygon(surf, dark, _ellipse_points(cx, cy, rx, ry, angle))
-    pygame.draw.polygon(surf, body, _ellipse_points(cx, cy, rx - 2, ry - 2, angle))
-    bx = cx - math.sin(angle) * ry * 0.20
-    by = cy + math.cos(angle) * ry * 0.34
-    pygame.draw.polygon(surf, belly, _ellipse_points(bx, by, rx * 0.70, ry * 0.55, angle))
-    pygame.draw.circle(surf, light, (int(cx - rx * 0.36), int(cy - ry * 0.42)), max(3, int(rx * 0.18)))
-    pygame.draw.circle(surf, C.WHITE,
-                       (int(cx - rx * 0.42), int(cy - ry * 0.50)), max(1, int(rx * 0.09)))
-
-
-def _fish_eye(surf, x, y, r=5.0, pupil=(1.5, 0.0), closed=False):
-    if closed:
-        pygame.draw.lines(surf, INK, False,
-                          [(x - r, y), (x - r * 0.4, y + r * 0.45),
-                           (x + r * 0.4, y + r * 0.45), (x + r, y)], 2)
+def _vgrad(surf: pygame.Surface, rect, top_c, bot_c):
+    """快速平滑纵向渐变填充。"""
+    x, y, w, h = rect
+    if w <= 0 or h <= 0:
         return
-    pygame.draw.circle(surf, C.WHITE, (int(x), int(y)), int(r))
-    pygame.draw.circle(surf, INK, (int(x + pupil[0]), int(y + pupil[1])), max(2, int(r * 0.55)))
-    pygame.draw.circle(surf, C.WHITE,
-                       (int(x + pupil[0] - r * 0.2), int(y + pupil[1] - r * 0.25)),
-                       max(1, int(r * 0.2)))
+    g = pygame.Surface((2, 2))
+    g.set_at((0, 0), top_c)
+    g.set_at((1, 0), top_c)
+    g.set_at((0, 1), bot_c)
+    g.set_at((1, 1), bot_c)
+    surf.blit(pygame.transform.smoothscale(g, (int(w), int(h))), (int(x), int(y)))
 
 
-def _fish_smile(surf, x, y, w=12, depth=3.5):
-    pygame.draw.lines(surf, INK, False, [(x - w / 2, y), (x, y + depth), (x + w / 2, y)], 2)
+def _hgrad(surf: pygame.Surface, rect, left_c, right_c):
+    x, y, w, h = rect
+    if w <= 0 or h <= 0:
+        return
+    g = pygame.Surface((2, 2))
+    g.set_at((0, 0), left_c)
+    g.set_at((0, 1), left_c)
+    g.set_at((1, 0), right_c)
+    g.set_at((1, 1), right_c)
+    surf.blit(pygame.transform.smoothscale(g, (int(w), int(h))), (int(x), int(y)))
 
 
-def _fish_mouth(surf, x, y, r, dark, flash):
-    pygame.draw.circle(surf, _with_flash(dark, flash), (int(x), int(y)), int(r))
-    pygame.draw.circle(surf, _with_flash((24, 30, 58), flash), (int(x), int(y)), max(2, int(r * 0.62)))
+def _ground_shadow(surf, cx: float, cy: float, rx: float = 28.0, ry: float = 8.5):
+    """柔和三层接地环境光遮蔽阴影。"""
+    for s, alpha in ((1.08, 34), (0.86, 56), (0.60, 74)):
+        _pd.polygon(surf, (16, 42, 12, alpha), _ellipse_points(cx, cy, rx * s, ry * s, n=18))
 
 
-def _bubble_ring(surf, x, y, r, edge, fill):
-    pygame.draw.circle(surf, fill, (int(x), int(y)), int(r))
-    pygame.draw.circle(surf, edge, (int(x), int(y)), int(r), 2)
-    pygame.draw.circle(surf, C.WHITE,
-                       (int(x - r * 0.35), int(y - r * 0.4)), max(1, int(r * 0.28)))
-
-
-def _draw_sunfish(surf, cx, cy, t, flash):
-    """向日葵姿势：立在尾巴上，头顶太阳。"""
-    body = _with_flash(FISH_BLUE, flash)
-    dark = _with_flash(FISH_BLUE_DARK, flash)
-    bob = math.sin(t * 1.7) * 1.6
-    by = cy + 6 + bob
-
-    _fish_tail(surf, cx, by + 25, t, body, dark, size=0.95, angle=-math.pi / 2)
-    _fish_fin(surf, cx - 22, by - 2, math.pi * 0.86, 13, 6, body, dark)
-    _fish_fin(surf, cx + 22, by - 2, math.pi * 0.14, 13, 6, body, dark)
-    _fish_body(surf, cx, by, 24, 29, FISH_BLUE, FISH_BELLY, FISH_BLUE_DARK,
-               FISH_BLUE_LIGHT, flash)
-
-    _fish_eye(surf, cx - 8, by - 8, 5, (-1.0, 0.5))
-    _fish_eye(surf, cx + 8, by - 8, 5, (-1.0, 0.5))
-    _fish_smile(surf, cx, by + 5, 12, 3)
-    for side in (-1, 1):
-        pygame.draw.circle(surf, _with_flash(BLUSH, flash),
-                           (int(cx + side * 14), int(by + 1)), 4)
-
-    sun_y = cy - 36 + bob * 0.4
-    draw_sun_icon(surf, cx, sun_y, t * 0.8, 12)
-    for i in range(3):
-        a = t * 1.4 + i * 2.1
-        sx = cx + math.cos(a) * 20
-        sy = by - 30 + math.sin(a) * 6
-        pygame.draw.circle(surf, (255, 236, 150), (int(sx), int(sy)), 2)
-
-
-def _draw_bubblefish(surf, cx, cy, t, flash, snow=False, double=False):
-    """射手姿势：横向悬浮，鼓起腮帮喷射泡泡。"""
-    if snow:
-        body, dark, light, belly = FISH_ICE, FISH_ICE_DARK, FISH_ICE_LIGHT, FISH_ICE_BELLY
-    else:
-        body, dark, light, belly = FISH_BLUE, FISH_BLUE_DARK, FISH_BLUE_LIGHT, FISH_BELLY
-    body = _with_flash(body, flash)
+def _shaded_oval(surf, cx: float, cy: float, rx: float, ry: float,
+                 base, dark, light, outline, angle: float = 0.0,
+                 flash: float = 0.0, spec: bool = True, outline_w: float = 2.1):
+    """五层左上受光立体椭球体（带暗部新月边缘、柔和高光过渡与瓷感反光点）。"""
+    base = _with_flash(base, flash)
     dark = _with_flash(dark, flash)
     light = _with_flash(light, flash)
-    edge = FISH_ICE_DARK if snow else FISH_BLUE
-    fill = FISH_ICE_LIGHT if snow else (176, 200, 255)
+    outline = _with_flash(outline, flash)
 
-    bob = math.sin(t * (7.0 if snow else 1.9)) * (0.7 if snow else 1.3)
-    bx, by = cx - 3, cy + 5 + bob
+    # 外描边 + 暗部底色
+    _pd.polygon(surf, outline, _ellipse_points(cx, cy, rx + outline_w, ry + outline_w, angle))
+    _pd.polygon(surf, dark, _ellipse_points(cx, cy, rx, ry, angle))
 
-    _fish_tail(surf, bx - 25, by + 2, t, body, dark, size=0.85)
-    _fish_fin(surf, bx - 6, by - 19, -math.pi / 2, 13, 6, body, dark)
-    _fish_fin(surf, bx - 2, by + 20, math.pi / 2 + 0.25, 10, 5, body, dark)
-    _fish_body(surf, bx, by, 27, 23, body, belly, dark, light, flash, angle=-0.07)
+    # 主体中调（向左上偏移，保留右下暗部体积弧）
+    ca, sa = math.cos(angle), math.sin(angle)
+    ux, uy = -0.32, -0.38  # 世界空间光源方向
+    _pd.polygon(surf, base, _ellipse_points(cx + rx * 0.08 * ux, cy + ry * 0.08 * uy,
+                                            rx * 0.92, ry * 0.91, angle))
+    # 柔光层 1 & 2
+    mid_hi = _mix(base, light, 0.52)
+    _pd.polygon(surf, mid_hi, _ellipse_points(cx + rx * 0.48 * ux, cy + ry * 0.48 * uy,
+                                              rx * 0.68, ry * 0.64, angle))
+    _pd.polygon(surf, light, _ellipse_points(cx + rx * 0.85 * ux, cy + ry * 0.85 * uy,
+                                             rx * 0.40, ry * 0.35, angle))
+    if spec and rx >= 6 and ry >= 6:
+        gloss = _mix(light, C.WHITE, 0.72)
+        gx = cx - rx * 0.36
+        gy = cy - ry * 0.40
+        _pd.polygon(surf, gloss, _ellipse_points(gx, gy, max(1.6, rx * 0.17),
+                                                 max(1.2, ry * 0.11), -0.55 + angle * 0.3, n=12))
 
-    _fish_eye(surf, bx + 8, by - 6, 5.5, (2.0, 0.0))
-    pygame.draw.line(surf, INK, (bx + 3, by - 14), (bx + 13, by - 12), 2)
 
-    if double:
-        for my in (by - 1, by + 15):
-            _fish_mouth(surf, bx + 22, my, 6, dark, flash)
-            _bubble_ring(surf, bx + 30, my, 3.4 + math.sin(t * 6 + my) * 0.8, edge, fill)
-    else:
-        _fish_mouth(surf, bx + 22, by + 7, 7, dark, flash)
-        _bubble_ring(surf, bx + 31, by + 7, 5.0 + 1.2 * math.sin(t * 5), edge, fill)
+def _shaded_capsule(surf, p0, p1, r0: float, r1: float, base, dark, light, outline, flash: float = 0.0):
+    """两端圆润、左上受光的锥形立体圆柱段（用于植物茎秆、僵尸四肢、木棒）。"""
+    base = _with_flash(base, flash)
+    dark = _with_flash(dark, flash)
+    light = _with_flash(light, flash)
+    outline = _with_flash(outline, flash)
 
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    dist = math.hypot(dx, dy)
+    if dist < 0.5:
+        _shaded_oval(surf, p0[0], p0[1], r0, r0, base, dark, light, outline, flash=flash, spec=False)
+        return
+    ux, uy = dx / dist, dy / dist
+    nx, ny = -uy, ux
+    # 让法线指向左上方受光侧
+    if nx * (-0.55) + ny * (-0.83) < 0:
+        nx, ny = -nx, -ny
+
+    def _tube(off_n: float, s0: float, s1: float):
+        a0 = (p0[0] + nx * (off_n + s0), p0[1] + ny * (off_n + s0))
+        b0 = (p0[0] + nx * (off_n - s0), p0[1] + ny * (off_n - s0))
+        a1 = (p1[0] + nx * (off_n + s1), p1[1] + ny * (off_n + s1))
+        b1 = (p1[0] + nx * (off_n - s1), p1[1] + ny * (off_n - s1))
+        return [a0, a1, b1, b0]
+
+    ow = 1.9
+    _pd.circle(surf, outline, p0, r0 + ow)
+    _pd.circle(surf, outline, p1, r1 + ow)
+    _pd.polygon(surf, outline, _tube(0, r0 + ow, r1 + ow))
+
+    _pd.circle(surf, dark, p0, r0)
+    _pd.circle(surf, dark, p1, r1)
+    _pd.polygon(surf, dark, _tube(0, r0, r1))
+
+    _pd.circle(surf, base, (p0[0] + nx * r0 * 0.14, p0[1] + ny * r0 * 0.14), r0 * 0.84)
+    _pd.circle(surf, base, (p1[0] + nx * r1 * 0.14, p1[1] + ny * r1 * 0.14), r1 * 0.84)
+    _pd.polygon(surf, base, _tube(r0 * 0.14, r0 * 0.82, r1 * 0.82))
+
+    _pd.polygon(surf, light, _tube(r0 * 0.40, max(1.0, r0 * 0.30), max(0.8, r1 * 0.30)))
+
+
+def _plump_leaf(surf, x: float, y: float, angle: float, length: float, width: float,
+                base=(84, 178, 42), dark=(42, 112, 20), light=(156, 228, 84),
+                outline=(22, 62, 12), flash: float = 0.0, curl: float = 0.16):
+    """原版 PvZ 饱满尖叶：上下双色叶片 + 叶脉高光 + 深绿描边。"""
+    base = _with_flash(base, flash)
+    dark = _with_flash(dark, flash)
+    light = _with_flash(light, flash)
+    outline = _with_flash(outline, flash)
+
+    ca, sa = math.cos(angle), math.sin(angle)
+    nx, ny = -sa, ca
+    steps = 10
+    upper, lower, spine = [], [], []
+    for i in range(steps + 1):
+        u = i / steps
+        bend = math.sin(u * math.pi) * curl * width + (u ** 2) * curl * width * 0.8
+        prof = math.sin(math.pi * (u ** 0.72)) * (1.0 - 0.22 * u)
+        hw = width * 0.5 * prof
+        px = x + ca * (length * u) + nx * bend
+        py = y + sa * (length * u) + ny * bend
+        spine.append((px, py))
+        upper.append((px - nx * hw, py - ny * hw))
+        lower.append((px + nx * hw, py + ny * hw))
+
+    full = upper + list(reversed(lower))
+    _pd.polygon(surf, outline, full)
+    _pd.polygon(surf, outline, full, 3)
+    # 上半叶亮，下半叶暗，形成立体折面感
+    _pd.polygon(surf, dark, spine + list(reversed(lower)))
+    _pd.polygon(surf, base, upper + list(reversed(spine)))
+    # 叶面高光带 + 中央叶脉
+    hi_band = [
+        (_mix_pt(upper[i], spine[i], 0.45)) for i in range(1, steps - 1)
+    ] + [spine[i] for i in range(steps - 2, 0, -1)]
+    if len(hi_band) >= 3:
+        _pd.polygon(surf, _mix(base, light, 0.55), hi_band)
+    _pd.lines(surf, light, False, spine[:-1], 2)
+
+
+def _mix_pt(a, b, k: float):
+    return (a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k)
+
+
+def _leaf_rosette(surf, cx: float, cy: float, scale: float = 1.0, flash: float = 0.0,
+                  base=(84, 178, 42), dark=(42, 112, 20), light=(160, 232, 86),
+                  outline=(22, 62, 12)):
+    """植物底部的经典四片托叶莲座。"""
+    # 后排两片略深
+    b_base = _mix(base, dark, 0.28)
+    b_light = _mix(light, base, 0.35)
+    _plump_leaf(surf, cx - 2 * scale, cy - 1 * scale, -2.68, 28 * scale, 14 * scale,
+                b_base, dark, b_light, outline, flash, curl=-0.12)
+    _plump_leaf(surf, cx + 2 * scale, cy - 1 * scale, -0.46, 28 * scale, 14 * scale,
+                b_base, dark, b_light, outline, flash, curl=0.12)
+    # 前排两片舒展鲜亮
+    _plump_leaf(surf, cx - 3 * scale, cy + 2 * scale, 2.76, 31 * scale, 15.5 * scale,
+                base, dark, light, outline, flash, curl=0.15)
+    _plump_leaf(surf, cx + 3 * scale, cy + 2 * scale, 0.38, 31 * scale, 15.5 * scale,
+                base, dark, light, outline, flash, curl=-0.15)
+
+
+def _cartoon_eye(surf, x: float, y: float, rx: float, ry: float,
+                 px: float = 1.0, py: float = 0.0,
+                 sclera=(255, 255, 252), pupil=(20, 24, 18),
+                 outline=(28, 32, 22), flash: float = 0.0):
+    sclera = _with_flash(sclera, flash)
+    outline = _with_flash(outline, flash)
+    _pd.polygon(surf, outline, _ellipse_points(x, y, rx + 1.5, ry + 1.5, n=16))
+    _pd.polygon(surf, _mix(sclera, (186, 198, 210), 0.35), _ellipse_points(x, y, rx, ry, n=16))
+    _pd.polygon(surf, sclera, _ellipse_points(x - rx * 0.06, y - ry * 0.08, rx * 0.90, ry * 0.88, n=16))
+    prx, pry = max(1.6, rx * 0.54), max(1.8, ry * 0.58)
+    _pd.polygon(surf, pupil, _ellipse_points(x + px, y + py, prx, pry, n=14))
+    _pd.circle(surf, C.WHITE, (x + px - prx * 0.32, y + py - pry * 0.34), max(1.1, prx * 0.36))
+    if prx > 2.6:
+        _pd.circle(surf, (230, 240, 255), (x + px + prx * 0.26, y + py + pry * 0.30), max(0.8, prx * 0.18))
+
+
+# ---------------- 阳光与豌豆发射物 ----------------
+def draw_sun_icon(surf, cx, cy, t=0.0, radius=22.0, scale=1.0):
+    r = radius * scale
+    ext = r * 1.9 + 4
+    tq = int((t % 6.283) * 14)
+    _ssaa(surf, cx, cy, ext, ext, ext, ext, _sun_body, cx, cy, tq / 14.0, r,
+          bg=(255, 208, 56), cache_key=("sun", round(r, 1), tq))
+
+
+def _sun_body(surf, cx, cy, t, r):
+    # 柔和金色外辉光
+    for m, alpha in ((1.72, 18), (1.42, 36)):
+        _pd.circle(surf, (255, 224, 92, alpha), (cx, cy), r * m)
+
+    # 原版双层花瓣状日冕（外层琥珀橙 + 内层明黄波浪瓣）
+    pts_outer = []
+    n = 12
+    for i in range(n * 2):
+        a = t * 0.55 + i * math.pi / n
+        rad = r * (1.44 if i % 2 == 0 else 1.06)
+        pts_outer.append((cx + math.cos(a) * rad, cy + math.sin(a) * rad))
+    _pd.polygon(surf, (196, 108, 12), pts_outer)
+    _pd.polygon(surf, (255, 168, 24), [(cx + (px - cx) * 0.93, cy + (py - cy) * 0.93) for px, py in pts_outer])
+
+    pts_inner = []
+    for i in range(n * 2):
+        a = -t * 0.35 + (i + 0.5) * math.pi / n
+        rad = r * (1.24 if i % 2 == 0 else 0.96)
+        pts_inner.append((cx + math.cos(a) * rad, cy + math.sin(a) * rad))
+    _pd.polygon(surf, (255, 212, 48), pts_inner)
+
+    # 立体球面日核
+    _shaded_oval(surf, cx, cy, r * 0.88, r * 0.88,
+                 base=(255, 222, 58), dark=(236, 162, 20),
+                 light=(255, 248, 168), outline=(188, 108, 14), outline_w=1.6)
+
+
+def draw_bubble(surf, x, y, t=0.0, snow=False):
+    """发射物绘制：原版饱满豌豆弹 / 寒冰晶刺豌豆（保留函数名兼容旧接口）。"""
+    tq = int((t % 6.283) * 16)
+    _ssaa(surf, x, y, 22, 16, 16, 16, _pea_body, x, y, tq / 16.0, snow,
+          bg=(96, 196, 240) if snow else (106, 202, 44), cache_key=("pea", snow, tq))
+
+
+draw_pea = draw_bubble
+
+
+def _pea_body(surf, x, y, t, snow):
     if snow:
-        for i, ox in enumerate((-6, 2, 10)):
-            h = 9 if i == 1 else 5
-            pygame.draw.polygon(surf, _with_flash((230, 250, 255), flash),
-                                [(bx + ox - 3, by - 21), (bx + ox, by - 21 - h), (bx + ox + 3, by - 21)])
+        # 冰晶拖尾与寒冰豌豆
         for i in range(3):
-            a = t * 2 + i * 2.1
-            px = bx + 35 + math.cos(a) * 4
-            py = by + 7 + math.sin(a) * 8
-            pygame.draw.circle(surf, (238, 252, 255), (int(px), int(py)), 2)
+            ox = x - 11 - i * 4.5
+            oy = y + math.sin(t * 9 + i * 1.8) * 2.2
+            s = 3.6 - i * 0.8
+            _pd.polygon(surf, (196, 242, 255, 190 - i * 45),
+                        [(ox - s, oy), (ox, oy - s * 0.8), (ox + s, oy), (ox, oy + s * 0.8)])
+        _shaded_oval(surf, x, y, 9.2, 8.8,
+                     base=(98, 204, 248), dark=(38, 124, 186),
+                     light=(224, 250, 255), outline=(22, 74, 122), outline_w=1.8)
+        # 冰棱尖角
+        for a in (2.6, -2.6, 3.14):
+            _pd.polygon(surf, (226, 250, 255),
+                        [(x + math.cos(a) * 6, y + math.sin(a) * 5 - 2),
+                         (x + math.cos(a) * 12, y + math.sin(a) * 7),
+                         (x + math.cos(a) * 6, y + math.sin(a) * 5 + 2)])
     else:
-        pygame.draw.circle(surf, (196, 216, 255),
-                           (int(bx - 4 + math.sin(t * 2) * 3), int(by - 28)), 2)
+        # 飞行气流残影 + 饱满立体绿豌豆
+        _pd.ellipse(surf, (162, 238, 92, 110), (x - 18, y - 4, 14, 8))
+        _shaded_oval(surf, x, y, 9.2, 8.8,
+                     base=(114, 210, 46), dark=(52, 132, 20),
+                     light=(204, 252, 118), outline=(24, 70, 12), outline_w=1.8)
 
 
-def _draw_puffyfish(surf, cx, cy, t, hp_ratio, flash):
-    """坚果墙姿势：把自己吹成圆球，鼓着腮帮挡在僵尸面前。"""
-    body = _with_flash(FISH_BLUE, flash)
-    dark = _with_flash(FISH_BLUE_DARK, flash)
-    light = _with_flash(FISH_BLUE_LIGHT, flash)
-    bob = math.sin(t * 1.5) * 1.0
+# ---------------- 十种原版经典植物 ----------------
+def draw_plant(surf, kind: str, cx: float, cy: float, t: float = 0.0,
+               hp_ratio: float = 1.0, flash: float = 0.0, shadow: bool = True,
+               aux: float = 0.0):
+    """aux：土豆地雷=破土装填进度(0~1)，大嘴花=咀嚼中(>0)。"""
+    ck = None
+    if flash <= 0.01:
+        tq = int((t % 6.283) * 18)
+        t = tq / 18.0
+        hp_tier = 2 if hp_ratio >= 0.66 else (1 if hp_ratio >= 0.33 else 0)
+        aux_tier = 10 if aux >= 1.0 else int(aux * 8)
+        ck = ("plant", kind, tq, hp_tier, shadow, aux_tier)
+    _ssaa(surf, cx, cy, 58, 60, 68, 62, _plant_body, kind, cx, cy, t, hp_ratio, flash,
+          shadow, aux, bg=(64, 128, 36), cache_key=ck)
+
+
+def _plant_body(surf, kind, cx, cy, t, hp_ratio, flash, shadow, aux):
+    if shadow:
+        rx = 31 if kind in ("wallnut", "cherrybomb", "threepeater") else 27
+        _ground_shadow(surf, cx, cy + 43, rx, 8.5)
+    if kind == "sunflower":
+        _draw_sunflower(surf, cx, cy, t, flash)
+    elif kind == "peashooter":
+        _draw_peashooter(surf, cx, cy, t, flash, variant="pea")
+    elif kind == "snowpea":
+        _draw_peashooter(surf, cx, cy, t, flash, variant="snow")
+    elif kind == "repeater":
+        _draw_peashooter(surf, cx, cy, t, flash, variant="repeater")
+    elif kind == "threepeater":
+        _draw_threepeater(surf, cx, cy, t, flash)
+    elif kind == "wallnut":
+        _draw_wallnut(surf, cx, cy, t, hp_ratio, flash)
+    elif kind == "cherrybomb":
+        _draw_cherrybomb(surf, cx, cy, t, flash)
+    elif kind == "mine":
+        _draw_potatomine(surf, cx, cy, t, flash, aux)
+    elif kind == "chomper":
+        _draw_chomper(surf, cx, cy, t, flash, aux)
+    elif kind == "jalapeno":
+        _draw_jalapeno(surf, cx, cy, t, flash)
+
+
+def draw_window_icon(surf, cx, cy, r: float = 11.0) -> None:
+    """窗口/程序栏小向日葵图标。"""
+    _ssaa(surf, cx, cy, r * 1.6, r * 1.6, r * 1.6, r * 1.6, _icon_sunflower, cx, cy, r, bg=(120, 74, 24))
+
+
+draw_fish_icon = draw_window_icon
+
+
+def _icon_sunflower(surf, cx, cy, r):
+    for i in range(10):
+        a = i * math.pi / 5
+        px, py = cx + math.cos(a) * r * 0.95, cy + math.sin(a) * r * 0.95
+        _shaded_oval(surf, px, py, r * 0.36, r * 0.24, (255, 208, 36), (224, 140, 16),
+                     (255, 244, 136), (120, 62, 10), angle=a, spec=False, outline_w=1.2)
+    _shaded_oval(surf, cx, cy, r * 0.68, r * 0.64, (144, 80, 34), (96, 48, 18),
+                 (192, 120, 56), (58, 28, 10), spec=False, outline_w=1.3)
+    _pd.circle(surf, (20, 18, 14), (cx - r * 0.22, cy - r * 0.1), max(1.2, r * 0.12))
+    _pd.circle(surf, (20, 18, 14), (cx + r * 0.22, cy - r * 0.1), max(1.2, r * 0.12))
+    _pd.lines(surf, (46, 22, 10), False,
+              [(cx - r * 0.24, cy + r * 0.18), (cx, cy + r * 0.30), (cx + r * 0.24, cy + r * 0.18)], 2)
+
+
+def _draw_sunflower(surf, cx, cy, t, flash):
+    """原版向日葵：四叶托座 + 摇曳绿茎 + 双层立体金黄花瓣 + 暖棕笑脸花盘。"""
+    sway = math.sin(t * 2.3) * 3.6
+    bob = math.cos(t * 4.6) * 1.3
+    _leaf_rosette(surf, cx, cy + 40, 0.96, flash)
+
+    hx, hy = cx + sway, cy - 11 + bob
+    mid = (cx - 3 + sway * 0.35, cy + 16)
+    # 茎与茎上小叶
+    _plump_leaf(surf, mid[0] - 1, mid[1] + 3, -2.55, 19, 9.5, flash=flash, curl=-0.15)
+    _plump_leaf(surf, mid[0] + 2, mid[1] + 1, -0.55, 19, 9.5, flash=flash, curl=0.15)
+    _shaded_capsule(surf, (cx, cy + 39), mid, 5.2, 4.6,
+                    (78, 170, 38), (38, 104, 18), (152, 224, 80), (22, 60, 12), flash)
+    _shaded_capsule(surf, mid, (hx, hy + 14), 4.6, 4.2,
+                    (86, 180, 42), (42, 110, 20), (160, 232, 86), (22, 60, 12), flash)
+
+    # 后层琥珀橙花瓣 + 前层金黄立体花瓣
+    n_petals = 14
+    for layer in (0, 1):
+        for i in range(n_petals):
+            a = (i + (0.5 if layer == 0 else 0.0)) * 2 * math.pi / n_petals + sway * 0.015
+            dist = 24.5 if layer == 0 else 25.0
+            px = hx + math.cos(a) * dist
+            py = hy + math.sin(a) * dist * 0.95
+            if layer == 0:
+                _shaded_oval(surf, px, py, 10.5, 5.8,
+                             base=(240, 148, 22), dark=(196, 104, 12),
+                             light=(255, 196, 68), outline=(112, 54, 8),
+                             angle=a, flash=flash, spec=False, outline_w=1.6)
+            else:
+                _shaded_oval(surf, px, py, 11.2, 6.4,
+                             base=(255, 208, 34), dark=(228, 146, 16),
+                             light=(255, 246, 142), outline=(124, 62, 10),
+                             angle=a, flash=flash, spec=False, outline_w=1.6)
+
+    # 花盘外圈籽粒压边 + 暖褐巧克力立体花盘
+    _shaded_oval(surf, hx, hy, 20.5, 19.2,
+                 base=(142, 78, 32), dark=(92, 46, 18),
+                 light=(196, 124, 58), outline=(58, 28, 10),
+                 flash=flash, spec=False, outline_w=2.0)
+    # 花盘边缘细微环纹点
+    for i in range(12):
+        a = i * math.pi / 6
+        sx = hx + math.cos(a) * 15.8
+        sy = hy + math.sin(a) * 14.6
+        _pd.circle(surf, _with_flash((106, 54, 20), flash), (sx, sy), 1.3)
+
+    # 大眼睛、暖橙腮红与标志性弯弯大笑脸
+    for side in (-1, 1):
+        ex = hx + side * 7.2
+        ey = hy - 2.6
+        _pd.polygon(surf, _with_flash((228, 122, 54), flash),
+                    _ellipse_points(hx + side * 11.5, hy + 3.6, 3.8, 2.5, n=12))
+        _pd.polygon(surf, (22, 18, 14), _ellipse_points(ex, ey, 3.4, 4.3, n=14))
+        _pd.circle(surf, C.WHITE, (ex - 1.1, ey - 1.4), 1.4)
+        _pd.circle(surf, (240, 224, 196), (ex + 0.9, ey + 1.3), 0.7)
+
+    smile = [
+        (hx - 9.5, hy + 4.8), (hx - 6.0, hy + 8.6), (hx, hy + 10.2),
+        (hx + 6.0, hy + 8.6), (hx + 9.5, hy + 4.8),
+    ]
+    _pd.lines(surf, _with_flash((48, 22, 10), flash), False, smile, 2.4)
+    _pd.line(surf, _with_flash((48, 22, 10), flash), (hx - 10.8, hy + 3.8), (hx - 8.4, hy + 5.6), 2)
+    _pd.line(surf, _with_flash((48, 22, 10), flash), (hx + 10.8, hy + 3.8), (hx + 8.4, hy + 5.6), 2)
+
+
+def _peashooter_head(surf, hx: float, hy: float, scale: float, t: float, flash: float,
+                     variant: str = "pea", tilt: float = 0.0):
+    """复用型立体豌豆射手头部（普通 / 寒冰 / 双发 / 三线子头）。"""
+    if variant == "snow":
+        base, dark, light, out = (98, 202, 246), (42, 126, 184), (212, 248, 255), (22, 72, 114)
+        bore = (18, 56, 88)
+    elif variant == "repeater":
+        base, dark, light, out = (88, 188, 38), (40, 114, 18), (182, 242, 98), (20, 62, 10)
+        bore = (18, 46, 10)
+    else:
+        base, dark, light, out = (108, 206, 44), (48, 128, 20), (196, 248, 108), (24, 68, 12)
+        bore = (20, 50, 12)
+
+    ca, sa = math.cos(tilt), math.sin(tilt)
+
+    def _tr_pt(dx: float, dy: float):
+        return (hx + (dx * ca - dy * sa) * scale, hy + (dx * sa + dy * ca) * scale)
+
+    # 后脑装饰：寒冰晶簇 / 双发双层怒叶 / 普通卷叶
+    if variant == "snow":
+        crystals = [
+            [(-14, -8), (-33, -20), (-29, -8), (-18, -1)],
+            [(-15, -2), (-36, -5), (-30, 5), (-16, 5)],
+            [(-12, -13), (-25, -29), (-17, -25), (-9, -14)],
+        ]
+        for poly in crystals:
+            pts = [_tr_pt(px, py) for px, py in poly]
+            _pd.polygon(surf, _with_flash(out, flash), pts)
+            _pd.polygon(surf, _with_flash((168, 234, 255), flash), pts)
+            _pd.lines(surf, C.WHITE, False, [pts[0], pts[1], pts[2]], 1.5)
+            _pd.polygon(surf, _with_flash(out, flash), pts, 2)
+    elif variant == "repeater":
+        _plump_leaf(surf, *_tr_pt(-14, -10), -2.52 + tilt, 24 * scale, 12 * scale,
+                    (66, 158, 30), (32, 92, 14), (144, 218, 76), out, flash, curl=-0.22)
+        _plump_leaf(surf, *_tr_pt(-16, -2), -2.98 + tilt, 25 * scale, 12 * scale,
+                    base, dark, light, out, flash, curl=-0.18)
+    else:
+        _plump_leaf(surf, *_tr_pt(-15, -7), -2.68 + tilt, 23 * scale, 11.5 * scale,
+                    base, dark, light, out, flash, curl=-0.24)
+
+    # 颈部小托叶
+    _plump_leaf(surf, *_tr_pt(-2, 16), 2.35 + tilt, 14 * scale, 8 * scale,
+                base, dark, light, out, flash, curl=0.1)
+
+    # 炮筒与主球头无缝融合：先统一画外轮廓，再铺立体明暗层，消除脸颊接缝黑线
+    puff = math.sin(t * 4.2) * 1.2
+    snout_base = _tr_pt(11, 1.0)
+    snout_tip = _tr_pt(30.5 + puff, 2.0)
+    lip_x, lip_y = _tr_pt(32.5 + puff, 2.2)
+
+    out_c = _with_flash(out, flash)
+    _pd.polygon(surf, out_c, _ellipse_points(hx, hy, (20.5 + 2.1) * scale, (19.2 + 2.1) * scale, tilt))
+    _shaded_capsule(surf, snout_base, snout_tip, 10.2 * scale, 8.8 * scale,
+                    base, dark, light, out, flash)
+    _shaded_oval(surf, hx, hy, 20.5 * scale, 19.2 * scale,
+                 base, dark, light, out, angle=tilt, flash=flash, outline_w=2.0)
+    # 无缝过渡桥接块（无外框，盖掉球头右侧黑边）
+    bridge = _tr_pt(17.5, 1.4)
+    _pd.polygon(surf, _with_flash(dark, flash),
+                _ellipse_points(bridge[0], bridge[1], 8.5 * scale, 8.6 * scale, tilt, n=16))
+    _pd.polygon(surf, _with_flash(base, flash),
+                _ellipse_points(bridge[0] - 0.6 * scale, bridge[1] - 0.8 * scale, 7.8 * scale, 7.4 * scale, tilt, n=16))
+    _pd.polygon(surf, _with_flash(_mix(base, light, 0.45), flash),
+                _ellipse_points(bridge[0] - 1.0 * scale, bridge[1] - 3.2 * scale, 6.2 * scale, 3.2 * scale, tilt, n=14))
+
+    _shaded_oval(surf, lip_x, lip_y, 7.2 * scale, 13.0 * scale,
+                 base, dark, light, out, angle=tilt, flash=flash, spec=True, outline_w=1.9)
+    _pd.polygon(surf, _with_flash(bore, flash),
+                _ellipse_points(lip_x + 1.2 * scale, lip_y, 3.8 * scale, 8.2 * scale, tilt, n=16))
+
+    # 3/4 侧面双目
+    e1 = _tr_pt(4.5, -5.8)
+    e2 = _tr_pt(13.2, -5.4)
+    _cartoon_eye(surf, e2[0], e2[1], 3.3 * scale, 4.4 * scale, 0.9 * scale, 0.0, outline=out, flash=flash)
+    _cartoon_eye(surf, e1[0], e1[1], 4.1 * scale, 5.1 * scale, 1.2 * scale, 0.0, outline=out, flash=flash)
+
+    if variant == "repeater":
+        # 双发射手标志性的粗怒叶眉脊
+        b0, b1, b2 = _tr_pt(-1, -12.5), _tr_pt(10.5, -8.2), _tr_pt(17.5, -11.8)
+        _pd.lines(surf, _with_flash(out, flash), False, [b0, b1, b2], 5)
+        _pd.lines(surf, _with_flash((58, 148, 26), flash), False, [b0, b1, b2], 2.6)
+    elif variant == "snow":
+        for i in range(3):
+            a = t * 2.4 + i * 2.1
+            fx, fy = lip_x + (8 + math.cos(a) * 4) * scale, lip_y + math.sin(a) * 8 * scale
+            _pd.circle(surf, (232, 252, 255), (fx, fy), 1.8 * scale)
+
+
+def _draw_peashooter(surf, cx, cy, t, flash, variant="pea"):
+    sway = math.sin(t * 2.6) * 2.8
+    bob = math.cos(t * 5.2) * 1.4
+    if variant == "snow":
+        s_base, s_dark, s_light, s_out = (72, 168, 192), (34, 102, 132), (164, 232, 246), (20, 62, 86)
+    else:
+        s_base, s_dark, s_light, s_out = (80, 174, 38), (38, 106, 18), (154, 226, 82), (22, 60, 12)
+
+    _leaf_rosette(surf, cx - 2, cy + 40, 0.98, flash, s_base, s_dark, s_light, s_out)
+    hx, hy = cx - 5 + sway, cy - 12 + bob
+    knee = (cx - 10 + sway * 0.4, cy + 16)
+    _shaded_capsule(surf, (cx - 2, cy + 39), knee, 5.6, 5.0, s_base, s_dark, s_light, s_out, flash)
+    _shaded_capsule(surf, knee, (hx - 2, hy + 15), 5.0, 4.6, s_base, s_dark, s_light, s_out, flash)
+    _peashooter_head(surf, hx, hy, 1.0, t, flash, variant=variant)
+
+
+def _draw_threepeater(surf, cx, cy, t, flash):
+    """原版三线射手：共享繁茂叶座，三根弯曲茎秆托起上中下三颗豌豆头。"""
+    _leaf_rosette(surf, cx - 4, cy + 41, 1.06, flash)
+    s_base, s_dark, s_light, s_out = (80, 174, 38), (38, 106, 18), (154, 226, 82), (22, 60, 12)
+
+    heads = (
+        (cx - 5 + math.sin(t * 2.5 + 1.1) * 2.4, cy - 28 + math.cos(t * 4.2) * 1.1, 0.72, -0.14),
+        (cx + 6 + math.sin(t * 2.7) * 2.6, cy - 6 + math.cos(t * 4.8) * 1.2, 0.82, 0.0),
+        (cx - 4 + math.sin(t * 2.4 + 2.3) * 2.4, cy + 16 + math.cos(t * 4.5 + 1.0) * 1.1, 0.74, 0.12),
+    )
+    root = (cx - 4, cy + 39)
+    for idx, (hx, hy, sc, tilt) in enumerate(heads):
+        ctrl = (cx - 14 + idx * 3, (root[1] + hy) * 0.54)
+        _shaded_capsule(surf, root, ctrl, 5.0, 4.2, s_base, s_dark, s_light, s_out, flash)
+        _shaded_capsule(surf, ctrl, (hx - 3, hy + 12 * sc), 4.2, 3.8 * sc, s_base, s_dark, s_light, s_out, flash)
+    for idx, (hx, hy, sc, tilt) in enumerate(heads):
+        _peashooter_head(surf, hx, hy, sc, t + idx * 0.6, flash, variant="pea", tilt=tilt)
+
+
+def _draw_wallnut(surf, cx, cy, t, hp_ratio, flash):
+    """原版坚果墙：上窄下宽凹凸胡桃壳 + 大小不对称呆萌白眼 + 三阶段破损啃痕。"""
+    bob = math.sin(t * 1.7) * 1.0
     bx, by = cx, cy + 7 + bob
 
-    _fish_tail(surf, bx - 31, by + 4, t, body, dark, size=0.7)
-    for side in (-1, 1):
-        _fish_fin(surf, bx + side * 26, by + 14, math.pi / 2 + side * 0.35,
-                  9, 5, body, dark)
-    _fish_body(surf, bx, by, 34, 32, FISH_BLUE, FISH_BELLY, FISH_BLUE_DARK,
-               FISH_BLUE_LIGHT, flash)
+    base = _with_flash((178, 120, 56), flash)
+    dark = _with_flash((118, 72, 28), flash)
+    light = _with_flash((228, 178, 108), flash)
+    out = _with_flash((58, 32, 12), flash)
 
-    for side in (-1, 1):
-        pygame.draw.circle(surf, _with_flash((214, 228, 255), flash),
-                           (int(bx + side * 17), int(by + 12)), 9)
-        pygame.draw.circle(surf, _with_flash(BLUSH, flash),
-                           (int(bx + side * 17), int(by + 12)), 5)
+    def _nut_contour(rx: float, ry: float, ox: float = 0.0, oy: float = 0.0):
+        pts = []
+        n = 28
+        for i in range(n):
+            a = 2 * math.pi * i / n
+            ca, sa = math.cos(a), math.sin(a)
+            # 上窄下宽 + 胡桃自然微凸起伏
+            taper = 0.87 if sa < 0 else (1.0 + 0.09 * sa)
+            bump = 1.0 + 0.03 * math.cos(3 * a) + 0.02 * math.sin(5 * a)
+            x = bx + ox + ca * rx * taper * bump
+            y = by + oy + sa * ry * bump
+            # 低血量时右上角被啃出缺口
+            if hp_ratio < 0.33 and -1.05 < a < -0.25:
+                x -= 6.5
+                y += 4.5
+            pts.append((x, y))
+        return pts
 
-    _fish_eye(surf, bx - 9, by - 7, 6, (0, 1.2))
-    _fish_eye(surf, bx + 9, by - 7, 6, (0, 1.2))
-    pygame.draw.lines(surf, INK, False, [(bx - 6, by + 5), (bx, by + 2), (bx + 6, by + 5)], 2)
+    _pd.polygon(surf, out, _nut_contour(31.5, 36.5))
+    _pd.polygon(surf, dark, _nut_contour(29.2, 34.2))
+    _pd.polygon(surf, base, _nut_contour(26.8, 31.5, -1.6, -1.8))
+    _pd.polygon(surf, _mix(base, light, 0.5), _nut_contour(19.5, 22.8, -4.8, -6.2))
+    _pd.polygon(surf, light, _nut_contour(11.5, 13.0, -8.5, -12.5))
 
+    # 胡桃纵向浅纹与果壳麻点
+    _pd.lines(surf, dark, False, [(bx - 16, by - 22), (bx - 20, by - 4), (bx - 17, by + 18)], 1.6)
+    _pd.lines(surf, dark, False, [(bx + 17, by - 19), (bx + 20, by - 2), (bx + 16, by + 19)], 1.6)
+    for dx, dy in ((-18, 8), (19, 10), (-11, 24), (12, 23), (-6, -24)):
+        _pd.circle(surf, dark, (bx + dx, by + dy), 1.5)
+
+    # 受创裂纹与啃伤缺口内瓤
     if hp_ratio < 0.66:
-        pygame.draw.lines(surf, dark, False,
-                          [(bx - 28, by - 17), (bx - 20, by - 4), (bx - 26, by + 9)], 2)
+        _pd.lines(surf, out, False, [(bx - 23, by - 16), (bx - 14, by - 8), (bx - 19, by + 3)], 2.2)
+        _pd.lines(surf, light, False, [(bx - 22, by - 14), (bx - 13, by - 7)], 1.2)
     if hp_ratio < 0.33:
-        pygame.draw.lines(surf, dark, False,
-                          [(bx + 22, by - 20), (bx + 27, by - 7), (bx + 20, by + 6)], 2)
-        pygame.draw.lines(surf, dark, False,
-                          [(bx - 6, by + 24), (bx + 2, by + 15), (bx + 9, by + 21)], 2)
-        pygame.draw.circle(surf, light, (int(bx - 24), int(by - 13)), 2)
+        bite = [(bx + 9, by - 31), (bx + 17, by - 23), (bx + 25, by - 18)]
+        _pd.polygon(surf, _with_flash((232, 198, 140), flash),
+                    [(bx + 8, by - 30), (bx + 15, by - 25), (bx + 24, by - 19), (bx + 18, by - 15)])
+        _pd.lines(surf, out, False, bite, 2.4)
+        _pd.lines(surf, out, False, [(bx + 14, by - 15), (bx + 9, by - 4), (bx + 15, by + 8)], 2.2)
+        _pd.lines(surf, out, False, [(bx - 8, by + 28), (bx - 2, by + 18), (bx + 5, by + 23)], 2.0)
 
+    # 原版标志性一大一小呆萌圆眼睛
+    _cartoon_eye(surf, bx - 8.5, by - 5.0, 7.2, 8.2, 1.4, 0.4, outline=out, flash=flash)
+    _cartoon_eye(surf, bx + 8.8, by - 4.0, 5.6, 6.6, 0.8, 0.4, outline=out, flash=flash)
 
-def _draw_pufferbomb(surf, cx, cy, t, flash):
-    """樱桃炸弹姿势：气成河豚，引信滋滋作响。"""
-    body = _with_flash(FISH_RED, flash)
-    dark = _with_flash(FISH_RED_DARK, flash)
-    pulse = 1.0 + 0.05 * math.sin(t * 11.0)
-    bx, by = cx, cy + 7
-
-    for i in range(12):
-        a = i * math.pi / 6 + t * 0.25
-        x0 = bx + math.cos(a) * 27 * pulse
-        y0 = by + math.sin(a) * 27 * pulse
-        x1 = bx + math.cos(a) * 37 * pulse
-        y1 = by + math.sin(a) * 37 * pulse
-        px, py = -math.sin(a) * 4, math.cos(a) * 4
-        pygame.draw.polygon(surf, _with_flash((255, 168, 84), flash),
-                            [(x0 + px, y0 + py), (x1, y1), (x0 - px, y0 - py)])
-
-    _fish_tail(surf, bx - 26, by + 4, t, body, dark, size=0.7)
-    _fish_body(surf, bx, by, 29 * pulse, 29 * pulse, FISH_RED, FISH_RED_BELLY,
-               FISH_RED_DARK, FISH_RED_LIGHT, flash)
-
-    _fish_eye(surf, bx - 10, by - 6, 6, (1.2, 0.5))
-    _fish_eye(surf, bx + 10, by - 6, 6, (-1.2, 0.5))
-    pygame.draw.line(surf, INK, (bx - 18, by - 15), (bx - 4, by - 11), 2)
-    pygame.draw.line(surf, INK, (bx + 18, by - 15), (bx + 4, by - 11), 2)
-    pygame.draw.circle(surf, dark, (int(bx), int(by + 9)), 5)
-    pygame.draw.circle(surf, _with_flash((90, 20, 28), flash), (int(bx), int(by + 9)), 3)
-
-    pygame.draw.lines(surf, (120, 96, 76), False,
-                      [(bx + 2, by - 28), (bx + 9, by - 36), (bx + 5, by - 43)], 3)
-    spark = 0.5 + 0.5 * math.sin(t * 14)
-    pygame.draw.circle(surf, (255, 236, 140), (int(bx + 5), int(by - 45)), 4 + int(spark * 2))
-    pygame.draw.circle(surf, (255, 148, 56), (int(bx + 5), int(by - 45)), 2)
-    pygame.draw.circle(surf, (255, 120, 80), (int(bx), int(by)), int(34 * pulse), 1)
-
-
-# ---------------- 僵尸 ----------------
-def draw_zombie(surf, x, y, kind, t=0.0, eating=False, slow=False, flash=0.0, hp_ratio=1.0):
-    """(x, y) 为躯干中心，脚底在 y + 40。"""
-    if slow:
-        skin, skin_dark = (146, 186, 202), (104, 142, 162)
-        shirt, shirt_dark = (104, 138, 160), (74, 102, 124)
+    if hp_ratio >= 0.66:
+        _pd.lines(surf, out, False, [(bx - 7, by + 11), (bx - 2, by + 14.5),
+                                     (bx + 3, by + 14.5), (bx + 8, by + 11)], 2.3)
+    elif hp_ratio >= 0.33:
+        _pd.lines(surf, out, False, [(bx - 7, by + 13), (bx + 7, by + 12)], 2.3)
     else:
-        skin, skin_dark = (132, 158, 102), (96, 122, 72)
-        shirt, shirt_dark = (96, 106, 126), (66, 76, 96)
-    skin = _with_flash(skin, flash)
-    skin_dark = _with_flash(skin_dark, flash)
-    shirt = _with_flash(shirt, flash)
-    shirt_dark = _with_flash(shirt_dark, flash)
-    pants = _with_flash((58, 62, 80), flash)
-    shoe = _with_flash((38, 40, 50), flash)
+        _pd.lines(surf, out, False, [(bx - 8, by + 15), (bx - 3, by + 12),
+                                     (bx + 2, by + 15), (bx + 7, by + 12.5)], 2.3)
+        # 一滴坚强的冷汗
+        _pd.polygon(surf, (168, 228, 255), [(bx - 21, by - 12), (bx - 24, by - 4), (bx - 18, by - 4)])
 
-    speed = 9.0 if eating else 5.0
-    swing = math.sin(t * speed)
-    bob = math.sin(t * speed * 2) * 1.5
 
-    feet_y = y + 40
-    hip_x, hip_y = x, y + 16
-    # 腿（两段式，带行走摆动）
-    for sign in (-1, 1):
-        phase = swing * sign
-        knee = (x + sign * 6 + phase * 4, y + 27)
-        foot = (x + sign * 11 + phase * 7, feet_y - 2)
-        pygame.draw.line(surf, pants, (hip_x, hip_y), knee, 9)
-        pygame.draw.line(surf, pants, knee, foot, 8)
-        pygame.draw.ellipse(surf, shoe, (foot[0] - 10, foot[1] - 3, 21, 8))
+def _draw_cherrybomb(surf, cx, cy, t, flash):
+    """原版樱桃炸弹：绿柄双分叉连着两颗表情暴躁抓狂的深红光泽大樱桃。"""
+    pulse = 1.0 + 0.06 * math.sin(t * 14.0)
+    lx, ly = cx - 16, cy + 15
+    rx, ry = cx + 17, cy + 18
+    top = (cx + 1, cy - 30)
 
-    # 躯干
-    body_rect = pygame.Rect(x - 16, y - 12 + bob, 32, 36)
-    pygame.draw.rect(surf, shirt_dark, body_rect.inflate(4, 4), border_radius=10)
-    pygame.draw.rect(surf, shirt, body_rect, border_radius=9)
-    # 破布下摆
-    hem = [
-        (x - 14, y + 22 + bob), (x - 8, y + 30 + bob), (x - 2, y + 22 + bob),
-        (x + 4, y + 31 + bob), (x + 10, y + 23 + bob), (x + 14, y + 28 + bob),
-    ]
-    pygame.draw.polygon(surf, shirt_dark, hem)
+    # 双分叉翠绿果梗 + 顶部小叶
+    _plump_leaf(surf, top[0] + 1, top[1] + 2, -0.35, 22, 10.5, flash=flash, curl=0.18)
+    _shaded_capsule(surf, (lx + 2, ly - 17 * pulse), top, 3.2, 3.6,
+                    (86, 178, 40), (38, 104, 18), (156, 228, 82), (22, 58, 10), flash)
+    _shaded_capsule(surf, (rx - 2, ry - 15 * pulse), top, 3.0, 3.4,
+                    (86, 178, 40), (38, 104, 18), (156, 228, 82), (22, 58, 10), flash)
 
-    # 手臂（伸向前方）
-    reach = math.sin(t * speed * 2) * 3 if eating else 0
-    for i, dy in enumerate((-2, 5)):
-        sy = y - 8 + dy + bob
-        hand = (x - 36 + i * 4, y + 1 + dy + reach * (1.0 if i == 0 else 0.6))
-        pygame.draw.line(surf, skin_dark, (x - 12, sy), hand, 9)
-        pygame.draw.circle(surf, skin, (int(hand[0]), int(hand[1])), 5)
+    # 右侧略小樱桃（狂暴瞪眼呲牙）
+    r2 = 19.2 * pulse
+    _shaded_oval(surf, rx, ry, r2, r2 * 0.96,
+                 base=(216, 30, 38), dark=(132, 14, 22),
+                 light=(255, 98, 98), outline=(68, 8, 14), flash=flash, outline_w=2.1)
+    _cartoon_eye(surf, rx - 5.5, ry - 3.5, 4.6, 5.2, -0.6, 0.2,
+                 sclera=(255, 246, 186), outline=(64, 10, 14), flash=flash)
+    _cartoon_eye(surf, rx + 5.8, ry - 3.0, 3.4, 3.8, -0.4, 0.2,
+                 sclera=(255, 246, 186), outline=(64, 10, 14), flash=flash)
+    _pd.line(surf, (58, 8, 12), (rx - 10, ry - 10), (rx - 1, ry - 6), 2.5)
+    _pd.line(surf, (58, 8, 12), (rx + 10, ry - 9), (rx + 2, ry - 6), 2.5)
+    _pd.polygon(surf, (58, 8, 12), [(rx - 8, ry + 5), (rx + 8, ry + 4), (rx + 6, ry + 11), (rx - 6, ry + 11)])
+    for gx in (-4, 0, 4):
+        _pd.rect(surf, C.WHITE, (rx + gx - 1.5, ry + 5.5, 2.8, 4.2))
 
-    # 头
-    hx, hy = x - 2, y - 30 + bob
-    pygame.draw.circle(surf, skin_dark, (int(hx), int(hy)), 17)
-    pygame.draw.circle(surf, skin, (int(hx), int(hy)), 15)
-    pygame.draw.circle(surf, skin, (int(hx - 7), int(hy + 8)), 9)  # 下巴
-    # 头发
-    for i in range(3):
-        pygame.draw.line(surf, skin_dark, (hx - 1 + i * 4, hy - 14), (hx - 3 + i * 5, hy - 21), 3)
-    # 眼睛
-    pygame.draw.circle(surf, (44, 46, 38), (int(hx - 6), int(hy - 3)), 3)
-    pygame.draw.circle(surf, (44, 46, 38), (int(hx + 5), int(hy - 4)), 2)
-    pygame.draw.circle(surf, C.WHITE, (int(hx - 7), int(hy - 4)), 1)
-    # 嘴
-    pygame.draw.rect(surf, (52, 40, 32), (hx - 12, hy + 6, 15, 5), border_radius=2)
-    pygame.draw.rect(surf, (226, 226, 206), (hx - 10, hy + 6, 3, 3))
-    pygame.draw.rect(surf, (226, 226, 206), (hx - 4, hy + 6, 3, 3))
+    # 左侧主樱桃（压在前面，凶狠怒目咬牙）
+    r1 = 22.0 * pulse
+    _shaded_oval(surf, lx, ly, r1, r1 * 0.96,
+                 base=(226, 36, 44), dark=(140, 16, 24),
+                 light=(255, 106, 102), outline=(68, 8, 14), flash=flash, outline_w=2.2)
+    _cartoon_eye(surf, lx - 6.5, ly - 3.5, 4.4, 4.8, 1.0, 0.4,
+                 sclera=(255, 246, 186), outline=(64, 10, 14), flash=flash)
+    _cartoon_eye(surf, lx + 6.5, ly - 3.5, 4.8, 5.2, -0.6, 0.4,
+                 sclera=(255, 246, 186), outline=(64, 10, 14), flash=flash)
+    _pd.line(surf, (54, 8, 12), (lx - 13, ly - 11), (lx - 2, ly - 6), 3.0)
+    _pd.line(surf, (54, 8, 12), (lx + 13, ly - 11), (lx + 2, ly - 6), 3.0)
+    mouth = [(lx - 10, ly + 6), (lx + 10, ly + 5), (lx + 8, ly + 13), (lx - 8, ly + 13)]
+    _pd.polygon(surf, (58, 8, 12), mouth)
+    for gx in (-6, -2, 2, 6):
+        _pd.rect(surf, C.WHITE, (lx + gx - 1.5, ly + 6.5, 2.8, 5.2))
 
-    # 头饰
-    if kind == "cone":
-        cone = [(hx - 18, hy - 12), (hx + 16, hy - 12), (hx - 1, hy - 40)]
-        pygame.draw.polygon(surf, _with_flash((214, 120, 48), flash), cone)
-        pygame.draw.polygon(surf, (160, 82, 30), cone, 2)
-        pygame.draw.line(surf, (176, 94, 34), (hx - 12, hy - 20), (hx + 10, hy - 20), 3)
-        pygame.draw.rect(surf, (176, 94, 34), (hx - 19, hy - 15, 36, 5), border_radius=2)
-    elif kind == "bucket":
-        rect = pygame.Rect(hx - 17, hy - 34, 34, 24)
-        pygame.draw.rect(surf, _with_flash((152, 154, 158), flash), rect, border_radius=4)
-        pygame.draw.rect(surf, (108, 110, 116), rect, 2, border_radius=4)
-        pygame.draw.ellipse(surf, (176, 178, 182), (hx - 17, hy - 38, 34, 10))
-        pygame.draw.line(surf, (122, 124, 130), (hx - 12, hy - 30), (hx - 12, hy - 12), 2)
-    elif kind == "flag":
-        pygame.draw.line(surf, (150, 150, 150), (x - 34, y + 8), (x - 34, y - 50), 3)
-        pygame.draw.polygon(surf, (206, 58, 52), [(x - 32, y - 50), (x - 2, y - 44), (x - 32, y - 30)])
-        pygame.draw.polygon(surf, (160, 30, 28), [(x - 32, y - 50), (x - 2, y - 44), (x - 32, y - 30)], 2)
 
-    # 血条
-    if hp_ratio < 0.999:
-        bar = pygame.Rect(x - 19, max(C.BOARD_Y + 2, y - 74), 38, 5)
-        pygame.draw.rect(surf, (74, 38, 34), bar, border_radius=2)
+def _draw_dirt_mound(surf, cx: float, cy: float, scale: float = 1.0, flash: float = 0.0):
+    """土豆地雷脚下立体翻土堆。"""
+    clods = ((-19, 3, 13, 8), (18, 3, 13, 8), (-9, 0, 14, 9.5), (9, 0, 14, 9.5), (0, 4, 16, 9))
+    for dx, dy, rx, ry in clods:
+        _shaded_oval(surf, cx + dx * scale, cy + dy * scale, rx * scale, ry * scale,
+                     base=(134, 90, 48), dark=(84, 52, 26),
+                     light=(178, 130, 78), outline=(48, 28, 14),
+                     flash=flash, spec=False, outline_w=1.6)
+
+
+def _draw_potatomine(surf, cx, cy, t, flash, arm):
+    """原版土豆地雷：未装填时只露泥土与小天线，装填完毕蹦出龅牙麻点土豆与闪烁红灯。"""
+    if arm < 1.0:
+        _draw_dirt_mound(surf, cx, cy + 32, 1.06, flash)
+        top_y = cy + 12 - arm * 8
+        _shaded_capsule(surf, (cx, cy + 28), (cx, top_y), 2.8, 2.2,
+                        (142, 148, 156), (78, 84, 92), (218, 224, 232), (38, 40, 46), flash)
+        pulse = 0.5 + 0.5 * math.sin(t * (3.0 + arm * 8.0))
+        bulb_c = _mix((138, 46, 38), (255, 164, 72), pulse)
+        _shaded_oval(surf, cx, top_y - 3, 5.2, 5.2, bulb_c, (96, 26, 22),
+                     (255, 224, 150), (48, 16, 14), flash=flash, outline_w=1.5)
+        return
+
+    bob = math.sin(t * 3.4) * 1.1
+    px, py = cx, cy + 15 + bob
+    # 天线 + 频闪红警报灯
+    ant_top = (px, py - 37)
+    _shaded_capsule(surf, (px, py - 18), ant_top, 2.8, 2.2,
+                    (150, 156, 164), (82, 86, 94), (224, 228, 236), (38, 42, 48), flash)
+    blink = math.sin(t * 10.0) > -0.15
+    if blink:
+        _pd.circle(surf, (255, 64, 54, 95), (ant_top[0], ant_top[1] - 4), 13)
+    _shaded_oval(surf, ant_top[0], ant_top[1] - 4, 6.4, 6.4,
+                 base=(250, 52, 42) if blink else (150, 32, 30),
+                 dark=(136, 18, 20), light=(255, 196, 180),
+                 outline=(58, 12, 14), flash=flash, outline_w=1.6)
+
+    # 饱满立体麻点土豆身
+    _shaded_oval(surf, px, py, 26.5, 21.5,
+                 base=(196, 146, 84), dark=(132, 90, 44),
+                 light=(238, 198, 134), outline=(62, 38, 16), flash=flash, outline_w=2.1)
+    for sx, sy, sr in ((-16, -4, 2.2), (17, -2, 2.0), (-12, 8, 1.8), (15, 7, 2.3)):
+        _pd.circle(surf, _with_flash((146, 100, 50), flash), (px + sx, py + sy), sr)
+
+    # 宽距呆狠小眼 + 标志性两颗大门牙
+    _cartoon_eye(surf, px - 9.5, py - 3.5, 4.8, 5.2, 1.0, 0.3, outline=(56, 34, 14), flash=flash)
+    _cartoon_eye(surf, px + 9.5, py - 3.5, 4.8, 5.2, -1.0, 0.3, outline=(56, 34, 14), flash=flash)
+    _pd.line(surf, (56, 34, 14), (px - 15, py - 10), (px - 4, py - 7), 2.5)
+    _pd.line(surf, (56, 34, 14), (px + 15, py - 10), (px + 4, py - 7), 2.5)
+
+    _pd.lines(surf, (56, 34, 14), False, [(px - 9, py + 6), (px, py + 4.5), (px + 9, py + 6)], 2.2)
+    for tx in (-3.6, 3.2):
+        tooth = pygame.Rect(px + tx - 2.8, py + 5.2, 5.6, 7.2)
+        _pd.rect(surf, C.WHITE, tooth, border_radius=2)
+        _pd.rect(surf, (56, 34, 14), tooth, 1.6, border_radius=2)
+
+    # 前排翻土掩住土豆下半截
+    _draw_dirt_mound(surf, cx, cy + 34, 1.04, flash)
+
+
+def _draw_chomper(surf, cx, cy, t, flash, chew):
+    """原版大嘴花：尖叶底座 + 弯曲粗绿茎 + 绿色萼片领 + 无眼紫斑食人花巨颚与白森森獠牙。"""
+    _leaf_rosette(surf, cx - 5, cy + 41, 1.08, flash,
+                  base=(66, 158, 34), dark=(30, 92, 16), light=(142, 218, 72), outline=(18, 52, 10))
+    sway = math.sin(t * (2.2 if chew > 0 else 3.0)) * 2.2
+    # S 形粗壮茎秆
+    p0 = (cx - 6, cy + 39)
+    p1 = (cx - 19, cy + 16)
+    p2 = (cx - 7, cy - 6 + sway)
+    _shaded_capsule(surf, p0, p1, 6.5, 5.8, (72, 166, 36), (34, 98, 16), (148, 222, 76), (20, 56, 10), flash)
+    _shaded_capsule(surf, p1, p2, 5.8, 5.6, (78, 172, 40), (36, 102, 18), (154, 226, 80), (20, 56, 10), flash)
+
+    hx, hy = p2[0] + 5, p2[1] - 4
+    # 后脑深紫刺冠与绿色颚托萼片
+    for sa_off in (-2.5, -2.95, 2.75):
+        tip = (hx + math.cos(sa_off) * 28, hy + math.sin(sa_off) * 24)
+        _pd.polygon(surf, (38, 14, 62),
+                    [(hx - 8, hy - 8), tip, (hx - 8, hy + 6)])
+        _pd.polygon(surf, _with_flash((96, 38, 146), flash),
+                    [(hx - 8, hy - 6), (tip[0] + 2, tip[1] + 1), (hx - 8, hy + 4)])
+    for la in (-2.3, 2.35, 3.05):
+        _plump_leaf(surf, hx - 8, hy + 2, la, 19, 9.5,
+                    (74, 168, 38), (34, 98, 16), (150, 224, 78), (20, 56, 10), flash)
+
+    p_base, p_dark, p_light, p_out = (138, 62, 202), (82, 30, 132), (198, 134, 248), (40, 14, 66)
+    open_ang = (0.05 + 0.05 * abs(math.sin(t * 7.8))) if chew > 0 else (0.52 + 0.09 * math.sin(t * 3.1))
+
+    # 口腔深红内壁与卷曲粉舌
+    up_tip = (hx + math.cos(-open_ang - 0.15) * 32, hy + math.sin(-open_ang - 0.15) * 30)
+    lo_tip = (hx + math.cos(open_ang + 0.10) * 31, hy + math.sin(open_ang + 0.10) * 29)
+    if chew <= 0:
+        _pd.polygon(surf, _with_flash((104, 16, 38), flash), [(hx - 2, hy), up_tip, lo_tip])
+        _pd.polygon(surf, _with_flash((168, 34, 64), flash),
+                    [(hx + 2, hy), (up_tip[0] - 5, up_tip[1] + 4), (lo_tip[0] - 5, lo_tip[1] - 4)])
+        # 灵动粉红长舌头
+        tw = math.sin(t * 5.0) * 3.0
+        tongue = [(hx + 3, hy + 2), (hx + 16, hy + 3 + tw * 0.5), (hx + 27, hy + tw)]
+        _pd.lines(surf, (112, 22, 46), False, tongue, 7)
+        _pd.lines(surf, _with_flash((238, 106, 138), flash), False, tongue, 4)
+
+    # 下颚、上颚与后脑：先统一铺外描边，再铺立体紫球层，消除头内接缝黑线
+    lo_cx, lo_cy, lo_ang = hx + 8, hy + 6 + open_ang * 10, open_ang * 0.75
+    up_cx, up_cy, up_ang = hx + 7, hy - 6 - open_ang * 10, -open_ang * 0.85
+    out_p = _with_flash(p_out, flash)
+    _pd.polygon(surf, out_p, _ellipse_points(lo_cx, lo_cy, 24.2, 15.7, lo_ang))
+    _pd.polygon(surf, out_p, _ellipse_points(up_cx, up_cy, 25.7, 17.2, up_ang))
+    _pd.polygon(surf, out_p, _ellipse_points(hx - 3, hy, 18.7, 19.7))
+
+    _shaded_oval(surf, lo_cx, lo_cy, 22, 13.5,
+                 p_base, p_dark, p_light, p_out, angle=lo_ang, flash=flash, outline_w=0.0)
+    _shaded_oval(surf, up_cx, up_cy, 23.5, 15.0,
+                 p_base, p_dark, p_light, p_out, angle=up_ang, flash=flash, outline_w=0.0)
+    _shaded_oval(surf, hx - 3, hy, 16.5, 17.5,
+                 p_base, p_dark, p_light, p_out, flash=flash, spec=False, outline_w=0.0)
+    for sx, sy, sr in ((-7, -6, 3.3), (3, -12 - open_ang * 7, 2.8), (-5, 7, 2.7), (7, 10 + open_ang * 6, 2.5)):
+        _pd.circle(surf, _with_flash((76, 24, 120), flash), (hx + sx, hy + sy), sr)
+
+    # 交错森白尖獠牙
+    for i in range(4):
+        k = (i + 0.7) / 4.4
+        ux = hx + 2 + k * 25
+        uy = hy - 2 - open_ang * (6 + k * 15)
+        tooth_u = [(ux - 3.2, uy), (ux + 3.2, uy - 1), (ux + 0.6, uy + 7.5)]
+        _pd.polygon(surf, C.WHITE, tooth_u)
+        _pd.polygon(surf, p_out, tooth_u, 1.5)
+
+        lx = hx + 4 + k * 23
+        ly = hy + 2 + open_ang * (6 + k * 14)
+        tooth_l = [(lx - 3.0, ly), (lx + 3.0, ly + 1), (lx + 0.5, ly - 7.0)]
+        _pd.polygon(surf, C.WHITE, tooth_l)
+        _pd.polygon(surf, p_out, tooth_l, 1.5)
+
+
+def _draw_jalapeno(surf, cx, cy, t, flash):
+    """原版火爆辣椒：上宽下尖弯钩红辣椒 + 翠绿五爪蒂帽与弯梗 + 暴怒充血巨眼咆哮。"""
+    pulse = 1.0 + 0.05 * math.sin(t * 16.0)
+    bx, by = cx + 2, cy + 4
+
+    out = _with_flash((68, 10, 12), flash)
+    dark = _with_flash((144, 16, 18), flash)
+    base = _with_flash((224, 32, 24), flash)
+    light = _with_flash((255, 116, 66), flash)
+
+    # 用连续平滑曲线生成无缝锥形弯辣椒轮廓（宽肩 -> 收腰 -> 左弯尖椒尾）
+    def _chili_poly(inset: float = 0.0, ox: float = 0.0, oy: float = 0.0, u_max: float = 1.0):
+        left_pts, right_pts = [], []
+        steps = 18
+        for i in range(steps + 1):
+            u = (i / steps) * u_max
+            # 中心脊线：上半段挺拔，下半段向左自然弯钩
+            sx = bx + 2 - (u ** 2.3) * 23 + ox
+            sy = by - 25 * pulse + u * 64 * pulse + oy
+            # 半径包络：顶部圆润饱满，向尖端平滑收尖
+            if u < 0.16:
+                rad = (0.55 + 0.45 * math.sin((u / 0.16) * math.pi * 0.5)) * 19.8 * pulse
+            else:
+                rad = ((1.0 - (u - 0.16) / 0.88) ** 0.85) * 19.8 * pulse
+            rad = max(0.8, rad - inset)
+            ang = 0.55 * (u ** 1.5)
+            nx, ny = -math.cos(ang), -math.sin(ang)
+            left_pts.append((sx + nx * rad, sy + ny * rad))
+            right_pts.append((sx - nx * rad, sy - ny * rad))
+        top_cap = (bx + 2 + ox, by - 28.5 * pulse + inset * 0.7 + oy)
+        return [top_cap] + right_pts + list(reversed(left_pts))
+
+    _pd.polygon(surf, out, _chili_poly(-2.2))
+    _pd.polygon(surf, dark, _chili_poly(0.0))
+    _pd.polygon(surf, base, _chili_poly(1.8, -1.2, -0.8))
+    _pd.polygon(surf, _mix(base, light, 0.48), _chili_poly(6.8, -3.5, -2.0, u_max=0.82))
+    _pd.lines(surf, _mix(light, C.WHITE, 0.62), False,
+              [(bx - 10, by - 17), (bx - 11, by - 2), (bx - 13, by + 13), (bx - 17, by + 25)], 3.2)
+
+    # 顶部五爪翠绿辣椒蒂帽与弯柄
+    cap_y = by - 31 * pulse
+    _shaded_capsule(surf, (bx + 1, cap_y), (bx + 9, cap_y - 14), 3.8, 2.8,
+                    (82, 174, 38), (36, 102, 16), (154, 226, 80), (20, 56, 10), flash)
+    for dx, ang in ((-12, 2.35), (-5, 1.85), (2, 1.55), (9, 1.25), (14, 0.80)):
+        _plump_leaf(surf, bx + 1, cap_y + 2, ang, 13, 6.8, flash=flash, curl=0.05)
+
+    # 暴走充血大小眼 + 怒吼喷火大嘴
+    _cartoon_eye(surf, bx - 7.5, by - 11, 6.2, 6.8, 1.0, 0.4,
+                 sclera=(255, 246, 190), pupil=(24, 14, 12), outline=out, flash=flash)
+    _cartoon_eye(surf, bx + 7.5, by - 10.5, 5.0, 5.6, -0.8, 0.4,
+                 sclera=(255, 246, 190), pupil=(24, 14, 12), outline=out, flash=flash)
+    _pd.line(surf, out, (bx - 15, by - 19), (bx - 2, by - 14), 3.2)
+    _pd.line(surf, out, (bx + 14, by - 18), (bx + 2, by - 14), 3.2)
+
+    mouth = [(bx - 11, by + 2), (bx + 11, by + 1), (bx + 8, by + 14), (bx - 9, by + 14)]
+    _pd.polygon(surf, out, mouth)
+    _pd.polygon(surf, (255, 164, 34), [(bx - 8, by + 4), (bx + 8, by + 4), (bx + 6, by + 12), (bx - 6, by + 12)])
+    for tx in (-6, -1, 4):
+        _pd.polygon(surf, C.WHITE, [(bx + tx - 2, by + 2.5), (bx + tx + 2, by + 2.5), (bx + tx, by + 7)])
+
+
+# ---------------- 七种原版西装僵尸与特殊僵尸 ----------------
+ZOMBIE_SIZE = {"giant": 1.52}
+
+
+def draw_zombie(surf, x, y, kind, t=0.0, eating=False, slow=False, flash=0.0, hp_ratio=1.0,
+                raged=False, pole=True, jump=0.0, smash=0.0, show_hp=True):
+    """(x, y) 为躯干中心，脚底在 y + 40。"""
+    size = ZOMBIE_SIZE.get(kind, 1.0)
+    feet = y + 40
+    ck = None
+    if flash <= 0.01 and jump == 0.0:
+        tq = int((t % 6.283) * 18)
+        t = tq / 18.0
+        smash_q = int(smash * 12) if (kind == "giant" and eating) else 0
+        ck = ("zom", kind, tq, eating, slow, raged, pole, smash_q)
+    _ssaa(surf, x, feet, 102, 56, 130, 14, _zombie_body, x, y, kind, t, eating, slow, flash,
+          raged, pole, jump, smash, size=size, bg=(88, 102, 74), cache_key=ck)
+    if show_hp and hp_ratio < 0.999:
+        w = int(40 * (1.0 + (size - 1.0) * 0.8))
+        top = feet - (120 if size == 1.0 else 124 * size) + (12 if kind == "giant" else 0)
+        bar = pygame.Rect(int(x - w // 2), int(max(C.BOARD_Y + 2, top)), w, 5)
+        pygame.draw.rect(surf, (46, 26, 22), bar.inflate(2, 2), border_radius=3)
+        pygame.draw.rect(surf, (78, 40, 34), bar, border_radius=2)
         fill = bar.copy()
         fill.width = max(1, int(bar.width * max(0.0, hp_ratio)))
         color = C.HP_GREEN if hp_ratio > 0.5 else (C.GOLD if hp_ratio > 0.25 else C.HP_RED)
         pygame.draw.rect(surf, color, fill, border_radius=2)
 
+
+def zombie_snapshot(kind, raged=False):
+    """用于僵尸倒地动画：返回 (贴图, 脚底锚点)。"""
+    size = ZOMBIE_SIZE.get(kind, 1.0)
+    w, h = int((102 + 56) * size), int((130 + 14) * size)
+    img = pygame.Surface((w, h), pygame.SRCALPHA)
+    ax, ay = 102 * size, 130 * size
+    draw_zombie(img, ax, ay - 40, kind, 0.3, raged=raged, pole=False, show_hp=False)
+    return img, (ax, ay)
+
+
+def _zombie_palette(kind: str, slow: bool, raged: bool, flash: float):
+    skin, skin_d, skin_l, skin_o = (144, 172, 114), (96, 122, 72), (186, 212, 154), (40, 54, 30)
+    if kind == "pole":
+        coat, coat_d, coat_l = (196, 48, 44), (134, 26, 26), (238, 96, 86)
+        pants, pants_d, pants_l = (182, 44, 42), (124, 24, 24), (222, 86, 80)
+    elif kind == "paper":
+        coat, coat_d, coat_l = (122, 68, 82), (78, 38, 50), (164, 106, 120)
+        pants, pants_d, pants_l = (88, 96, 108), (54, 60, 72), (126, 134, 148)
+    elif kind == "giant":
+        skin, skin_d, skin_l = (138, 160, 108), (90, 110, 68), (178, 198, 144)
+        coat, coat_d, coat_l = (96, 82, 58), (60, 50, 34), (134, 116, 86)
+        pants, pants_d, pants_l = (66, 74, 64), (40, 46, 38), (98, 108, 96)
+    else:
+        # 原版经典褐衣西装 + 灰蓝破西裤
+        coat, coat_d, coat_l = (116, 82, 54), (74, 50, 32), (154, 114, 78)
+        pants, pants_d, pants_l = (68, 82, 106), (42, 52, 70), (104, 122, 150)
+
+    if raged:
+        skin = _mix(skin, (216, 102, 82), 0.42)
+        skin_d = _mix(skin_d, (160, 54, 44), 0.42)
+        skin_l = _mix(skin_l, (246, 154, 132), 0.42)
     if slow:
-        pygame.draw.circle(surf, (196, 236, 250), (int(x + 18), int(y - 58)), 4)
-        pygame.draw.circle(surf, (120, 190, 226), (int(x + 18), int(y - 58)), 4, 1)
+        for_ice = (132, 206, 248)
+        skin, skin_d, skin_l = _mix(skin, for_ice, 0.48), _mix(skin_d, (64, 132, 186), 0.5), _mix(skin_l, (216, 246, 255), 0.5)
+        coat, coat_d, coat_l = _mix(coat, for_ice, 0.36), _mix(coat_d, (54, 106, 156), 0.4), _mix(coat_l, (196, 236, 255), 0.36)
+        pants, pants_d, pants_l = _mix(pants, for_ice, 0.36), _mix(pants_d, (46, 92, 140), 0.4), _mix(pants_l, (186, 228, 250), 0.36)
+
+    wf = lambda c: _with_flash(c, flash)
+    return {
+        "skin": wf(skin), "skin_d": wf(skin_d), "skin_l": wf(skin_l), "skin_o": wf(skin_o),
+        "coat": wf(coat), "coat_d": wf(coat_d), "coat_l": wf(coat_l), "coat_o": wf((38, 26, 18)),
+        "pants": wf(pants), "pants_d": wf(pants_d), "pants_l": wf(pants_l), "pants_o": wf((28, 32, 42)),
+    }
 
 
-# ---------------- 割草机 ----------------
+def _draw_shoe(surf, fx: float, fy: float, pal, kind: str, flash: float):
+    if kind == "pole":
+        base, dark, light = (206, 52, 46), (136, 26, 24), (246, 128, 116)
+    else:
+        base, dark, light = (82, 52, 34), (46, 28, 18), (128, 88, 60)
+    _shaded_oval(surf, fx - 3, fy - 1, 11.5, 5.2, base, dark, light, (26, 18, 12),
+                 flash=flash, spec=False, outline_w=1.6)
+    _pd.line(surf, _with_flash((220, 216, 204) if kind == "pole" else (34, 22, 14), flash),
+             (fx - 13, fy + 3.2), (fx + 7, fy + 3.2), 2.2)
+
+
+def _draw_zombie_hand(surf, hx: float, hy: float, pal, scale: float = 1.0):
+    for fy_off, flen in ((-3.2, 6.5), (-0.8, 7.5), (1.8, 7.0), (4.0, 5.2)):
+        _pd.line(surf, pal["skin_o"], (hx, hy + fy_off * scale * 0.5),
+                 (hx - flen * scale, hy + (fy_off + 1.2) * scale), 3.4 * scale)
+        _pd.line(surf, pal["skin"], (hx, hy + fy_off * scale * 0.5),
+                 (hx - flen * scale, hy + (fy_off + 1.2) * scale), 1.8 * scale)
+    _shaded_oval(surf, hx, hy, 4.8 * scale, 4.2 * scale,
+                 pal["skin"], pal["skin_d"], pal["skin_l"], pal["skin_o"], spec=False, outline_w=1.4)
+
+
+def _zombie_body(surf, x, y, kind, t, eating, slow, flash, raged, pole, jump, smash):
+    ground = y + 40
+    pal = _zombie_palette(kind, slow, raged, flash)
+
+    air = min(1.0, -jump / 46.0) if jump < 0 else 0.0
+    _ground_shadow(surf, x - 2, ground + 1, max(12, 26 - air * 9), max(4, 7.5 - air * 2.5))
+
+    y = y + jump
+    running = kind == "pole" and pole and not eating
+    speed = 9.2 if eating else (8.4 if running else (9.8 if raged else 4.8))
+    swing = math.sin(t * speed)
+    bob = abs(math.sin(t * speed)) * -2.2
+    hunch = -3.5 if not running else -6.0
+
+    feet_y = y + 40
+    hip_x, hip_y = x + 2, y + 15 + bob
+
+    # 1. 后腿与后脚
+    p_back = -swing * 0.85 if not air else -0.6
+    bk_knee = (hip_x - 4 + p_back * 5, y + 27 - air * 4)
+    bk_foot = (hip_x - 7 + p_back * 9, feet_y - 2 - air * 6)
+    _shaded_capsule(surf, (hip_x - 3, hip_y), bk_knee, 5.0, 4.4,
+                    pal["pants_d"], pal["pants_o"], pal["pants"], pal["pants_o"])
+    _shaded_capsule(surf, bk_knee, bk_foot, 4.2, 3.6,
+                    pal["pants_d"], pal["pants_o"], pal["pants"], pal["pants_o"])
+    _draw_shoe(surf, bk_foot[0], bk_foot[1], pal, kind, flash)
+
+    # 2. 后侧手臂（伸向前方）
+    reach = math.sin(t * speed * 1.9) * 4.0 if eating else math.sin(t * speed) * 1.8
+    sh_back = (x - 8 + hunch * 0.4, y - 9 + bob)
+    el_back = (x - 22, y - 4 + bob + reach * 0.4)
+    hd_back = (x - 35, y - 2 + bob + reach * 0.9)
+    _shaded_capsule(surf, sh_back, el_back, 4.6, 4.0,
+                    pal["coat_d"], pal["coat_o"], pal["coat"], pal["coat_o"])
+    _shaded_capsule(surf, el_back, hd_back, 3.6, 3.0,
+                    pal["skin_d"], pal["skin_o"], pal["skin"], pal["skin_o"])
+    _draw_zombie_hand(surf, hd_back[0], hd_back[1], pal, 0.88)
+
+    # 3. 前腿与前脚（带膝盖破洞）
+    p_front = swing if not air else 0.65
+    fr_knee = (hip_x + 4 + p_front * 5, y + 27 - air * 4)
+    fr_foot = (hip_x + 6 + p_front * 9, feet_y - 1 - air * 6)
+    _shaded_capsule(surf, (hip_x + 3, hip_y), fr_knee, 5.4, 4.7,
+                    pal["pants"], pal["pants_d"], pal["pants_l"], pal["pants_o"])
+    _shaded_capsule(surf, fr_knee, fr_foot, 4.5, 3.9,
+                    pal["pants"], pal["pants_d"], pal["pants_l"], pal["pants_o"])
+    if kind != "pole":
+        _pd.circle(surf, pal["skin_d"], (fr_knee[0] - 1.5, fr_knee[1]), 2.4)
+    else:
+        _pd.line(surf, C.WHITE, (fr_knee[0], fr_knee[1] + 2), (fr_foot[0], fr_foot[1] - 3), 2.2)
+    _draw_shoe(surf, fr_foot[0], fr_foot[1], pal, kind, flash)
+
+    # 4. 佝偻躯干：原版破烂褐西装 + 白衬衫领 + 飘动红领带
+    tx, ty = x + hunch * 0.35, y + 2 + bob
+    if kind == "giant":
+        # 巨人宽厚倒三角肌肉上身 + 交叉皮带扣
+        _shaded_oval(surf, tx + 2, ty - 2, 23, 21,
+                     pal["coat"], pal["coat_d"], pal["coat_l"], pal["coat_o"], angle=-0.12, spec=False)
+        _pd.line(surf, (58, 36, 20), (tx - 15, ty - 16), (tx + 15, ty + 14), 5)
+        _pd.line(surf, (58, 36, 20), (tx + 14, ty - 16), (tx - 12, ty + 14), 5)
+        _pd.rect(surf, (192, 168, 86), (tx - 4, ty - 4, 8, 8), border_radius=2)
+    else:
+        _shaded_oval(surf, tx, ty + 1, 15.5, 19.5,
+                     pal["coat"], pal["coat_d"], pal["coat_l"], pal["coat_o"], angle=-0.10, spec=False)
+        # 破烂衣摆锯齿
+        hem = [
+            (tx - 14, ty + 14), (tx - 10, ty + 22), (tx - 4, ty + 16),
+            (tx + 2, ty + 23), (tx + 9, ty + 16), (tx + 14, ty + 21), (tx + 15, ty + 12),
+        ]
+        _pd.polygon(surf, pal["coat_o"], hem)
+        _pd.polygon(surf, pal["coat_d"], [(px, py - 1.2) for px, py in hem])
+
+        if kind == "pole":
+            # 运动服黄白横条纹
+            _pd.line(surf, _with_flash((252, 214, 68), flash), (tx - 13, ty + 2), (tx + 13, ty + 2), 4.5)
+            _pd.line(surf, C.WHITE, (tx - 13, ty + 6), (tx + 13, ty + 6), 2.2)
+        else:
+            # 白色衬衫 V 领 + 翻领折线 + 红色长领带
+            shirt_v = [(tx - 9, ty - 15), (tx + 2, ty - 15), (tx - 4, ty - 1)]
+            _pd.polygon(surf, _with_flash((232, 228, 212), flash), shirt_v)
+            _pd.lines(surf, pal["coat_o"], False, [(tx - 11, ty - 14), (tx - 4, ty - 1), (tx + 4, ty - 14)], 1.8)
+            tie_sway = swing * 2.5
+            tie = [
+                (tx - 5, ty - 10), (tx - 2, ty - 10),
+                (tx - 2 + tie_sway, ty + 10), (tx - 5 + tie_sway, ty + 13), (tx - 8 + tie_sway, ty + 9),
+            ]
+            _pd.polygon(surf, (88, 16, 16), tie)
+            _pd.polygon(surf, _with_flash((204, 42, 38), flash),
+                        [(px + 0.4, py) for px, py in tie])
+
+    # 5. 头部：原版大脑壳 + 凹眼窝 + 一大一小凸黄眼 + 歪斜下巴与黄牙
+    hx, hy = x - 5 + hunch * 0.5, y - 28 + bob
+    jaw_open = (2.5 + 2.5 * abs(math.sin(t * 12.0))) if eating else (2.0 if raged else 0.8)
+
+    # 下颚（先画，张嘴啃食会上下活动）
+    _shaded_oval(surf, hx - 5, hy + 10 + jaw_open * 0.6, 10.5, 7.5,
+                 pal["skin"], pal["skin_d"], pal["skin_l"], pal["skin_o"], spec=False, outline_w=1.8)
+    # 头颅主球
+    _shaded_oval(surf, hx, hy - 1, 16.2, 15.2,
+                 pal["skin"], pal["skin_d"], pal["skin_l"], pal["skin_o"], angle=-0.08, spec=True, outline_w=2.0)
+    # 侧面僵尸耳朵
+    _shaded_oval(surf, hx + 14.5, hy + 1, 3.6, 5.2,
+                 pal["skin"], pal["skin_d"], pal["skin_l"], pal["skin_o"], spec=False, outline_w=1.4)
+
+    # 口腔与参差黄白牙齿
+    mouth_h = 4.8 + jaw_open
+    _pd.rect(surf, (46, 22, 24), (hx - 13.5, hy + 6.2, 14.5, mouth_h), border_radius=2)
+    _pd.ellipse(surf, (156, 68, 76), (hx - 11, hy + 7.5 + jaw_open * 0.3, 9, 3.2))
+    for tx_off, th in ((-11.5, 3.2), (-7.2, 3.8), (-3.0, 2.8)):
+        _pd.rect(surf, (238, 232, 186), (hx + tx_off, hy + 6.4, 2.8, th), border_radius=1)
+
+    # 紫灰黑眼圈 + 原版标志性一大一小凸眼球
+    for ex, ey, er, px_off in ((hx - 7.5, hy - 2.2, 5.2, -1.0), (hx + 3.2, hy - 3.0, 4.1, -0.7)):
+        _pd.circle(surf, _mix(pal["skin_d"], (82, 62, 86), 0.55), (ex, ey + 0.8), er + 1.8)
+        sclera_c = (255, 214, 196) if raged else (252, 248, 210)
+        pupil_c = (186, 20, 20) if raged else (22, 24, 18)
+        _cartoon_eye(surf, ex, ey, er, er * 1.05, px_off, 0.2,
+                     sclera=sclera_c, pupil=pupil_c, outline=pal["skin_o"], flash=flash)
+
+    # 鼻孔与稀疏呆毛
+    _pd.circle(surf, pal["skin_o"], (hx - 11.5, hy + 2.2), 1.1)
+    _pd.circle(surf, pal["skin_o"], (hx - 9.2, hy + 2.5), 1.0)
+    if raged or kind == "giant":
+        _pd.line(surf, (36, 28, 22), (hx - 13, hy - 9), (hx - 3, hy - 5), 2.8)
+        _pd.line(surf, (36, 28, 22), (hx + 9, hy - 10), (hx + 1, hy - 6), 2.8)
+
+    if kind == "paper":
+        # 读报老头两侧灰白蓬松头发 + 鼻梁圆框老花镜
+        for side_x in (hx + 11, hx + 14):
+            _pd.circle(surf, (206, 208, 212), (side_x, hy - 5), 4.5)
+        tilt_g = 2.5 if raged else 0.0
+        _pd.circle(surf, (58, 48, 40), (hx - 8.0, hy - 1.0 + tilt_g), 5.6, 1.6)
+        _pd.circle(surf, (58, 48, 40), (hx + 3.0, hy - 2.0), 4.6, 1.6)
+        _pd.line(surf, (58, 48, 40), (hx - 2.4, hy - 1.5), (hx - 1.4, hy - 2.0), 1.6)
+    elif kind not in ("cone", "bucket", "pole"):
+        for i, dx in enumerate((-3, 2, 7, 11)):
+            _pd.lines(surf, (46, 42, 34), False,
+                      [(hx + dx, hy - 14), (hx + dx - 1 + i, hy - 20), (hx + dx + 2, hy - 23)], 1.8)
+
+    # 6. 头饰：立体路障 / 镀锌铁桶 / 撑杆运动发带
+    if kind == "cone":
+        _draw_traffic_cone(surf, hx - 1, hy - 13, flash)
+    elif kind == "bucket":
+        _draw_metal_bucket(surf, hx - 1, hy - 13, flash)
+    elif kind == "pole":
+        # 飘逸棕长发与红白运动发带
+        _pd.polygon(surf, (108, 66, 36),
+                    [(hx + 6, hy - 14), (hx + 24, hy - 10), (hx + 20, hy - 2), (hx + 10, hy - 4)])
+        _pd.rect(surf, C.WHITE, (hx - 15.5, hy - 13, 31, 5.5), border_radius=2)
+        _pd.rect(surf, (214, 48, 42), (hx - 15.5, hy - 11.5, 31, 2.5))
+        _pd.rect(surf, (46, 36, 32), (hx - 15.5, hy - 13, 31, 5.5), 1.4, border_radius=2)
+
+    # 7. 前侧手臂与手持道具（旗帜 / 撑杆 / 报纸 / 巨人电线杆巨棒）
+    sh_front = (x + 5 + hunch * 0.3, y - 6 + bob)
+    el_front = (x - 12, y + 1 + bob - reach * 0.3)
+    hd_front = (x - 28, y + 3 + bob - reach * 0.7)
+    if kind == "giant":
+        sh_front = (x + 9, y - 8 + bob)
+        el_front = (x - 8, y - 2 + bob)
+        hd_front = (x - 24, y + 2 + bob)
+
+    _shaded_capsule(surf, sh_front, el_front, 5.2 if kind != "giant" else 7.2,
+                    4.4 if kind != "giant" else 6.2,
+                    pal["coat"], pal["coat_d"], pal["coat_l"], pal["coat_o"])
+    _shaded_capsule(surf, el_front, hd_front, 4.0 if kind != "giant" else 6.0,
+                    3.4 if kind != "giant" else 5.2,
+                    pal["skin"], pal["skin_d"], pal["skin_l"], pal["skin_o"])
+    _draw_zombie_hand(surf, hd_front[0], hd_front[1], pal, 1.15 if kind == "giant" else 0.95)
+
+    if kind == "flag":
+        _draw_brain_flag(surf, hd_front[0] - 4, hd_front[1] + 6, t, flash)
+    elif kind == "pole" and pole:
+        p0, p1 = (x - 58, ground - 2), (x + 14, y - 58)
+        _shaded_capsule(surf, p0, p1, 3.0, 2.6,
+                        (212, 168, 96), (132, 92, 42), (248, 220, 154), (62, 40, 16), flash)
+        # 白色防滑缠带
+        mx, my = _mix_pt(p0, p1, 0.44)
+        _pd.line(surf, C.WHITE, (mx - 3, my + 3), (mx + 3, my - 3), 4.5)
+    elif kind == "paper":
+        if not raged:
+            _draw_newspaper(surf, hd_front[0] - 24, hd_front[1] - 20, flash)
+            _draw_zombie_hand(surf, hd_front[0] - 6, hd_front[1] + 1, pal, 0.9)
+        else:
+            # 报纸被击碎后的怒气红符号与飘散碎纸片
+            for i in range(4):
+                k = (t * 1.5 + i * 0.25) % 1.0
+                px, py = x - 26 - i * 8 + k * 7, y - 24 + k * 54
+                _pd.polygon(surf, (242, 236, 216), [(px, py), (px + 6, py - 2), (px + 3, py + 5)])
+    elif kind == "giant":
+        _draw_telephone_club(surf, hd_front[0], hd_front[1], t, eating, smash, flash)
+
+    if slow:
+        for ox, oy in ((15, -54), (-18, -46)):
+            _pd.circle(surf, (214, 246, 255), (x + ox, y + oy), 3.2)
+            _pd.circle(surf, (86, 168, 220), (x + ox, y + oy), 3.2, 1.2)
+
+
+def _draw_traffic_cone(surf, cx: float, base_y: float, flash: float):
+    out = _with_flash((92, 38, 10), flash)
+    # 方形底座边沿
+    flange = [(cx - 20, base_y + 1), (cx + 18, base_y - 1), (cx + 14, base_y + 6), (cx - 17, base_y + 6)]
+    _pd.polygon(surf, out, flange)
+    _pd.polygon(surf, _with_flash((218, 98, 24), flash),
+                [(cx - 18, base_y + 1.5), (cx + 16, base_y), (cx + 13, base_y + 4.5), (cx - 15, base_y + 4.5)])
+    # 锥体多层立体明暗 + 白色反光环
+    cone = [(cx - 15, base_y + 2), (cx + 13, base_y + 1), (cx + 2, base_y - 29), (cx - 3, base_y - 29)]
+    _pd.polygon(surf, out, cone)
+    _pd.polygon(surf, _with_flash((196, 82, 18), flash), cone)
+    _pd.polygon(surf, _with_flash((246, 128, 30), flash),
+                [(cx - 14, base_y + 2), (cx + 4, base_y + 1.5), (cx + 0.5, base_y - 28), (cx - 2.8, base_y - 28)])
+    _pd.polygon(surf, _with_flash((255, 178, 76), flash),
+                [(cx - 11, base_y + 1), (cx - 4, base_y + 1), (cx - 1, base_y - 27), (cx - 2.5, base_y - 27)])
+    stripe = [(cx - 9.5, base_y - 10), (cx + 7.8, base_y - 11), (cx + 5.4, base_y - 17), (cx - 7.4, base_y - 16)]
+    _pd.polygon(surf, _with_flash((246, 244, 236), flash), stripe)
+    _pd.polygon(surf, out, cone, 2.0)
+
+
+def _draw_metal_bucket(surf, cx: float, base_y: float, flash: float):
+    out = _with_flash((54, 58, 66), flash)
+    body = [(cx - 16, base_y + 2), (cx + 16, base_y), (cx + 14, base_y - 23), (cx - 14, base_y - 22)]
+    _pd.polygon(surf, out, body)
+    _pd.polygon(surf, _with_flash((128, 134, 144), flash), body)
+    # 金属柱面反光带与暗部
+    _pd.polygon(surf, _with_flash((96, 102, 112), flash),
+                [(cx + 6, base_y + 0.5), (cx + 15, base_y), (cx + 13, base_y - 22.5), (cx + 5, base_y - 22.5)])
+    _pd.polygon(surf, _with_flash((216, 222, 232), flash),
+                [(cx - 11, base_y + 1.5), (cx - 4, base_y + 1), (cx - 3, base_y - 22), (cx - 9.5, base_y - 22)])
+    # 原版铁桶上的红油漆污渍
+    _pd.polygon(surf, _with_flash((196, 52, 44), flash),
+                [(cx + 1, base_y - 15), (cx + 8, base_y - 13), (cx + 6, base_y - 5), (cx + 2, base_y - 7)])
+    _pd.polygon(surf, out, body, 2.0)
+    # 顶部与底部卷边 + 铁丝提手
+    _pd.ellipse(surf, _with_flash((176, 182, 192), flash), (cx - 14.5, base_y - 26, 29, 7))
+    _pd.ellipse(surf, out, (cx - 14.5, base_y - 26, 29, 7), 1.8)
+    _pd.line(surf, out, (cx - 17, base_y + 2), (cx + 17, base_y), 3.2)
+    _pd.lines(surf, (72, 76, 84), False,
+              [(cx - 14, base_y - 12), (cx - 17, base_y + 5), (cx - 3, base_y + 8), (cx + 10, base_y - 4)], 2.0)
+
+
+def _draw_brain_flag(surf, x: float, y: float, t: float, flash: float):
+    # 高举过头顶的木质旗杆（不遮挡僵尸面部）
+    _shaded_capsule(surf, (x, y + 8), (x, y - 76), 2.5, 2.2,
+                    (172, 124, 72), (104, 68, 34), (224, 182, 122), (52, 32, 14), flash)
+    _pd.circle(surf, (226, 186, 84), (x, y - 78), 3.4)
+    # 随风飘动的破边红旗 + 粉色脑子图案
+    w1 = math.sin(t * 6.0) * 2.5
+    w2 = math.cos(t * 6.0) * 3.2
+    flag = [
+        (x + 2, y - 75), (x + 19, y - 73 + w1), (x + 36, y - 70 + w2),
+        (x + 30, y - 62 + w2), (x + 35, y - 54 + w2), (x + 18, y - 56 + w1), (x + 2, y - 55),
+    ]
+    _pd.polygon(surf, (92, 18, 18), flag)
+    _pd.polygon(surf, _with_flash((208, 48, 44), flash), flag)
+    _pd.polygon(surf, (92, 18, 18), flag, 1.8)
+    bx, by = x + 17, y - 65 + w1 * 0.7
+    _shaded_oval(surf, bx, by, 6.2, 4.6, (244, 152, 172), (186, 88, 112),
+                 (255, 210, 222), (108, 40, 56), flash=flash, spec=False, outline_w=1.2)
+    _pd.line(surf, (156, 68, 88), (bx - 3, by), (bx + 3, by), 1.2)
+
+
+def _draw_newspaper(surf, x: float, y: float, flash: float):
+    rect = pygame.Rect(x, y, 28, 36)
+    _pd.rect(surf, (58, 50, 40), rect.inflate(3, 3), border_radius=3)
+    _pd.rect(surf, _with_flash((240, 234, 214), flash), rect, border_radius=2)
+    _pd.line(surf, (186, 178, 158), (rect.centerx, rect.top + 3), (rect.centerx, rect.bottom - 3), 1.4)
+    _pd.rect(surf, (72, 68, 60), (x + 4, y + 4, 20, 4.5))
+    _pd.rect(surf, (132, 152, 116), (x + 4, y + 11, 9, 10))
+    for r_i in range(4):
+        _pd.line(surf, (138, 132, 118), (x + 15, y + 12 + r_i * 4), (x + 24, y + 12 + r_i * 4), 1.6)
+    for r_i in range(2):
+        _pd.line(surf, (138, 132, 118), (x + 4, y + 25 + r_i * 4), (x + 24, y + 25 + r_i * 4), 1.6)
+
+
+def _draw_telephone_club(surf, px: float, py: float, t: float, eating: bool, smash: float, flash: float):
+    """原版伽刚特尔标志性武器：带横担与陶瓷绝缘子的整根木电线杆！"""
+    if eating:
+        phase = max(0.0, min(1.0, smash))
+        ang = (2.15 + (3.95 - 2.15) * phase / 0.78) if phase < 0.78 else (3.95 - (3.95 - 1.85) * (phase - 0.78) / 0.22)
+    else:
+        ang = 2.25 + 0.08 * math.sin(t * 2.2)
+
+    ca, sa = math.cos(ang), math.sin(ang)
+    ex, ey = px + ca * 56, py + sa * 56
+    bx, by = px - ca * 10, py - sa * 10
+    _shaded_capsule(surf, (bx, by), (ex, ey), 4.6, 6.4,
+                    (138, 92, 48), (78, 48, 22), (192, 144, 88), (42, 24, 10), flash)
+    # 电线杆顶端横木担与两颗青瓷绝缘子
+    cx_arm, cy_arm = px + ca * 46, py + sa * 46
+    nx, ny = -sa, ca
+    a0 = (cx_arm - nx * 13, cy_arm - ny * 13)
+    a1 = (cx_arm + nx * 13, cy_arm + ny * 13)
+    _shaded_capsule(surf, a0, a1, 3.0, 3.0,
+                    (124, 80, 40), (68, 42, 18), (178, 128, 76), (38, 22, 10), flash)
+    for pt in (a0, a1):
+        _shaded_oval(surf, pt[0] + ca * 3.5, pt[1] + sa * 3.5, 3.4, 3.4,
+                     (138, 206, 214), (68, 128, 142), (222, 250, 255), (34, 68, 78),
+                     flash=flash, spec=False, outline_w=1.2)
+
+
+def draw_zombie_head(surf, cx, cy, r=10.0):
+    """波次进度条上的精致立体僵尸头像滑块。"""
+    _ssaa(surf, cx, cy, r * 1.7, r * 1.7, r * 1.7, r * 1.7, _zombie_head_body, cx, cy, r,
+          bg=(120, 148, 92), cache_key=("zhead", round(r, 1)))
+
+
+def _zombie_head_body(surf, cx, cy, r):
+    _shaded_oval(surf, cx, cy, r, r * 0.96,
+                 (144, 172, 114), (92, 118, 68), (192, 218, 158), (36, 48, 26), outline_w=1.8)
+    _cartoon_eye(surf, cx - r * 0.34, cy - r * 0.12, r * 0.32, r * 0.34, -0.4, 0.0,
+                 sclera=(255, 248, 204), outline=(36, 48, 26))
+    _cartoon_eye(surf, cx + r * 0.30, cy - r * 0.14, r * 0.25, r * 0.27, -0.3, 0.0,
+                 sclera=(255, 248, 204), outline=(36, 48, 26))
+    _pd.rect(surf, (46, 24, 24), (cx - r * 0.42, cy + r * 0.34, r * 0.84, r * 0.28), border_radius=1)
+    _pd.rect(surf, (238, 232, 186), (cx - r * 0.28, cy + r * 0.34, r * 0.18, r * 0.18))
+    _pd.rect(surf, (238, 232, 186), (cx + r * 0.08, cy + r * 0.34, r * 0.18, r * 0.18))
+
+
+# ---------------- 割草机 / 能量豆 / 铁铲 ----------------
 def draw_mower(surf, x, y, running=False, t=0.0):
-    body = pygame.Rect(x - 20, y - 16, 40, 22)
-    pygame.draw.rect(surf, (186, 46, 40), body, border_radius=6)
-    pygame.draw.rect(surf, (140, 30, 26), body, 2, border_radius=6)
-    pygame.draw.rect(surf, (220, 84, 70), (x - 16, y - 12, 32, 7), border_radius=3)
-    # 轮子
-    for wx in (x - 13, x + 13):
-        pygame.draw.circle(surf, (46, 46, 52), (int(wx), int(y + 8)), 7)
-        pygame.draw.circle(surf, (96, 96, 106), (int(wx), int(y + 8)), 3)
-    # 刀刃
-    spin = t * 24 if running else 0
+    tq = int((t % 6.283) * 20) if running else 0
+    _ssaa(surf, x, y, 38, 36, 36, 22, _mower_body, x, y, running, tq / 20.0,
+          bg=(176, 38, 32), cache_key=("mower", running, tq))
+
+
+def _mower_body(surf, x, y, running, t):
+    _ground_shadow(surf, x, y + 13, 27, 6)
+    vib = math.sin(t * 42) * 0.9 if running else 0.0
+    by = y + vib
+
+    # 镀铬双推把与红色横握把
+    _pd.lines(surf, (46, 50, 58), False, [(x - 14, by - 8), (x - 31, by - 29), (x - 24, by - 31)], 5.0)
+    _pd.lines(surf, (198, 206, 218), False, [(x - 14, by - 8), (x - 31, by - 29), (x - 24, by - 31)], 2.4)
+    _pd.line(surf, (196, 40, 34), (x - 33, by - 28), (x - 23, by - 32), 4.2)
+
+    # 银色前保险杠与高速旋转刀盘
+    spin = t * 26 if running else 0.4
     for i in range(3):
         a = spin + i * math.pi / 3
-        pygame.draw.line(
-            surf, (206, 208, 214),
-            (x + 14, y + 2), (x + 14 + math.cos(a) * 12, y + 2 + math.sin(a) * 8), 3,
-        )
-    pygame.draw.circle(surf, (160, 162, 170), (int(x + 14), int(y + 2)), 3)
+        _pd.line(surf, (214, 220, 228), (x + 17, by + 4),
+                 (x + 17 + math.cos(a) * 11, by + 4 + math.sin(a) * 5.5), 3.0)
+
+    # 红色立体金属机壳底盘
+    chassis = [(x - 23, by + 7), (x + 22, by + 7), (x + 20, by - 7), (x - 19, by - 9)]
+    _pd.polygon(surf, (58, 14, 14), chassis)
+    _pd.polygon(surf, (196, 38, 32), chassis)
+    _pd.polygon(surf, (242, 92, 78), [(x - 18, by - 7), (x + 17, by - 6), (x + 15, by - 1), (x - 19, by - 1)])
+    _pd.polygon(surf, (58, 14, 14), chassis, 2.0)
+
+    # 顶部银黑发动机罩与黄色拉绳盖
+    _shaded_oval(surf, x - 2, by - 12, 11.5, 6.5,
+                 (92, 98, 108), (48, 52, 60), (176, 184, 196), (28, 30, 36), spec=False, outline_w=1.6)
+    _shaded_oval(surf, x - 2, by - 15, 6.5, 3.6,
+                 (236, 186, 46), (168, 118, 18), (255, 232, 132), (68, 44, 10), spec=False, outline_w=1.3)
+    # 排气管突突白烟
+    if running:
+        for i in range(2):
+            k = (t * 4 + i * 0.5) % 1.0
+            _pd.circle(surf, (235, 238, 242, int(170 * (1 - k))),
+                       (x - 12 - k * 14, by - 18 - k * 12), 3 + k * 4)
+
+    # 前后黑色橡胶轮胎 + 黄色轮毂
+    for wx, wr in ((x - 14, 8.2), (x + 13, 7.2)):
+        _shaded_oval(surf, wx, y + 8, wr, wr,
+                     (56, 58, 66), (28, 30, 36), (108, 112, 124), (18, 20, 24), spec=False, outline_w=1.5)
+        _shaded_oval(surf, wx, y + 8, wr * 0.48, wr * 0.48,
+                     (242, 196, 54), (172, 122, 18), (255, 238, 142), (64, 42, 10), spec=False, outline_w=1.1)
 
 
-# ---------------- 背景 ----------------
-def make_background() -> pygame.Surface:
-    surf = pygame.Surface((C.SCREEN_W, C.SCREEN_H))
-    surf.fill(C.GROUND_DARK)
-
-    # 草坪外框
-    frame = pygame.Rect(C.BOARD_X - 12, C.BOARD_Y - 12, C.BOARD_W + 24, C.BOARD_H + 24)
-    pygame.draw.rect(surf, C.LAWN_EDGE, frame, border_radius=12)
-
-    # 棋盘格草地
-    for r in range(C.ROWS):
-        for c in range(C.COLS):
-            color = C.LAWN_LIGHT if (r + c) % 2 == 0 else C.LAWN_DARK
-            rect = (C.BOARD_X + c * C.CELL_W, C.BOARD_Y + r * C.CELL_H, C.CELL_W, C.CELL_H)
-            pygame.draw.rect(surf, color, rect)
-
-    # 细网格线
-    for c in range(C.COLS + 1):
-        x = C.BOARD_X + c * C.CELL_W
-        pygame.draw.line(surf, (92, 158, 58), (x, C.BOARD_Y), (x, C.BOARD_BOTTOM), 1)
-    for r in range(C.ROWS + 1):
-        y = C.BOARD_Y + r * C.CELL_H
-        pygame.draw.line(surf, (92, 158, 58), (C.BOARD_X, y), (C.BOARD_RIGHT, y), 1)
-
-    # 草丛装饰
-    rnd = random.Random(11)
-    for _ in range(180):
-        gx = rnd.uniform(C.BOARD_X + 6, C.BOARD_RIGHT - 6)
-        gy = rnd.uniform(C.BOARD_Y + 6, C.BOARD_BOTTOM - 4)
-        color = (108, 178, 66) if rnd.random() < 0.5 else (98, 164, 58)
-        for k in (-3, 0, 3):
-            pygame.draw.line(surf, color, (gx + k, gy), (gx + k * 1.4, gy - rnd.uniform(4, 8)), 1)
-
-    # 房屋
-    _draw_house(surf)
-
-    # 右侧场地
-    pygame.draw.rect(surf, (60, 100, 50), (C.BOARD_RIGHT + 12, C.BOARD_Y - 12,
-                                            C.SCREEN_W - C.BOARD_RIGHT - 12, C.BOARD_H + 24))
-    for i in range(9):
-        y = C.BOARD_Y + i * 70
-        pygame.draw.line(surf, (66, 108, 54), (C.BOARD_RIGHT + 20, y),
-                         (C.SCREEN_W, y + 24), 2)
-    # 右侧栅栏
-    for i in range(6):
-        fx = C.SCREEN_W - 6 - i * 18
-        pygame.draw.line(surf, (120, 100, 70), (fx, C.BOARD_Y - 6), (fx, C.BOARD_BOTTOM + 6), 5)
-
-    # 上下边缘
-    pygame.draw.rect(surf, (46, 80, 42), (0, C.BOARD_BOTTOM + 12, C.SCREEN_W, C.SCREEN_H - C.BOARD_BOTTOM - 12))
-    pygame.draw.rect(surf, (46, 80, 42), (0, C.HUD_H, C.SCREEN_W, C.BOARD_Y - 12 - C.HUD_H))
-    pygame.draw.line(surf, (72, 116, 58), (0, C.HUD_H), (C.SCREEN_W, C.HUD_H), 3)
-    return surf
+def draw_food_icon(surf, cx, cy, r=16.0, t=0.0):
+    """原版能量豆（叶绿素）：晶莹翠绿能量球 + 内部发光新芽叶片与环绕星点。"""
+    ext = r * 1.85
+    tq = int((t % 6.283) * 14)
+    _ssaa(surf, cx, cy, ext, ext, ext, ext, _food_body, cx, cy, r, tq / 14.0,
+          bg=(64, 210, 96), cache_key=("food", round(r, 1), tq))
 
 
-def _draw_house(surf):
-    top = C.BOARD_Y - 12
-    height = C.BOARD_H + 24
-    pygame.draw.rect(surf, (224, 206, 172), (0, top, 148, height))
-    # 屋檐
-    pygame.draw.rect(surf, (156, 74, 54), (0, top, 148, 26))
-    for i in range(0, 148, 24):
-        pygame.draw.line(surf, (132, 58, 42), (i, top), (i + 12, top + 26), 2)
-    pygame.draw.rect(surf, (120, 54, 40), (0, top + 26, 148, 5))
-
-    # 窗户
-    for row in (1, 3):
-        wy = C.lane_center(row) - 26
-        rect = pygame.Rect(94, wy, 44, 50)
-        pygame.draw.rect(surf, (122, 88, 54), rect.inflate(8, 8), border_radius=4)
-        pygame.draw.rect(surf, (246, 238, 212), rect, border_radius=3)
-        pygame.draw.line(surf, (186, 170, 140), (rect.centerx, rect.top), (rect.centerx, rect.bottom), 2)
-        pygame.draw.line(surf, (186, 170, 140), (rect.left, rect.centery), (rect.right, rect.centery), 2)
-        pygame.draw.rect(surf, (150, 116, 74), rect, 2, border_radius=3)
-
-    # 门
-    door = pygame.Rect(18, C.BOARD_BOTTOM - 96, 66, 108)
-    pygame.draw.rect(surf, (128, 82, 52), door, border_top_left_radius=30, border_top_right_radius=30)
-    pygame.draw.rect(surf, (100, 62, 38), door, 3, border_top_left_radius=30, border_top_right_radius=30)
-    pygame.draw.rect(surf, (168, 118, 78), door.inflate(-16, -22), border_top_left_radius=22,
-                     border_top_right_radius=22)
-    pygame.draw.circle(surf, (232, 196, 88), (72, door.centery + 12), 4)
-
-    # 门前小路
-    path = pygame.Rect(148, top, C.BOARD_X - 12 - 148, height)
-    pygame.draw.rect(surf, (168, 162, 148), path)
-    for i in range(9):
-        y = top + i * 64
-        pygame.draw.line(surf, (150, 144, 130), (path.left, y), (path.right, y + 12), 2)
-    pygame.draw.rect(surf, (120, 116, 104), path, 2)
+def _food_body(surf, cx, cy, r, t):
+    glow = 0.5 + 0.5 * math.sin(t * 3.6)
+    _pd.circle(surf, (126, 255, 142, int(28 + 28 * glow)), (cx, cy), r * 1.55)
+    _shaded_oval(surf, cx, cy, r, r,
+                 base=(62, 206, 92), dark=(24, 122, 48),
+                 light=(184, 255, 172), outline=(16, 74, 28), outline_w=1.8)
+    # 球体内部发光嫩叶徽记
+    _plump_leaf(surf, cx - r * 0.34, cy + r * 0.28, -0.72, r * 0.96, r * 0.52,
+                base=(214, 255, 120), dark=(124, 216, 62),
+                light=(255, 255, 224), outline=(32, 116, 42), curl=-0.12)
+    for i in range(3):
+        a = t * 1.9 + i * 2.09
+        _pd.circle(surf, (232, 255, 204),
+                   (cx + math.cos(a) * r * 1.18, cy + math.sin(a) * r * 0.82), max(1.1, r * 0.10))
 
 
-# ---------------- 预览图 ----------------
+def draw_shovel_icon(surf, cx, cy, scale=1.0):
+    _ssaa(surf, cx, cy, 34, 34, 36, 36, _shovel_body, cx, cy, scale, size=scale,
+          bg=(156, 166, 180), cache_key=("shovel", round(scale, 2)))
+
+
+def _shovel_body(surf, cx, cy, scale):
+    # D 字红色/木质握柄 + 白蜡木铲柄 + 抛光斜面钢铲头
+    top = (cx + 14, cy - 22)
+    neck = (cx - 3, cy + 1)
+    _shaded_capsule(surf, top, neck, 3.6, 3.2,
+                    (192, 138, 78), (116, 76, 36), (238, 194, 134), (52, 32, 14))
+    h0 = (top[0] - 6, top[1] - 6)
+    h1 = (top[0] + 8, top[1] + 4)
+    _shaded_capsule(surf, h0, h1, 3.6, 3.6,
+                    (188, 46, 38), (118, 22, 18), (242, 108, 96), (48, 14, 12))
+
+    blade = [
+        (cx - 13, cy - 2), (cx + 7, cy + 10),
+        (cx + 2, cy + 22), (cx - 11, cy + 28),
+        (cx - 19, cy + 18), (cx - 21, cy + 7),
+    ]
+    _pd.polygon(surf, (46, 52, 62), blade)
+    _pd.polygon(surf, (152, 162, 178), blade)
+    _pd.polygon(surf, (218, 226, 238),
+                [(cx - 12, cy + 1), (cx - 1, cy + 8), (cx - 10, cy + 25), (cx - 18, cy + 15)])
+    _pd.polygon(surf, C.WHITE,
+                [(cx - 12, cy + 3), (cx - 6, cy + 7), (cx - 14, cy + 18)])
+    _pd.polygon(surf, (46, 52, 62), blade, 2.0)
+
+
+# ---------------- 种子卡包与预览缓存 ----------------
+_icons: dict[tuple, pygame.Surface] = {}
 _previews: dict[tuple[str, float, bool], pygame.Surface] = {}
 
 
+def plant_icon(kind: str, box_w: int, box_h: int) -> pygame.Surface:
+    """裁掉透明空白、按比例缩放进卡包插画框的植物高清立绘。"""
+    key = (kind, box_w, box_h)
+    img = _icons.get(key)
+    if img is None:
+        base = pygame.Surface((164, 176), pygame.SRCALPHA)
+        draw_plant(base, kind, 82, 88, t=0.35, shadow=False, aux=1.0)
+        bounds = pygame.mask.from_surface(base).get_bounding_rects()
+        rect = bounds[0].unionall(bounds[1:]) if len(bounds) > 1 else bounds[0]
+        crop = base.subsurface(rect)
+        k = min(box_w / rect.w, box_h / rect.h, 1.15)
+        size = (max(1, int(rect.w * k)), max(1, int(rect.h * k)))
+        img = pygame.transform.smoothscale(crop, size)
+        _icons[key] = img
+    return img
+
+
 def plant_sprite(kind: str, scale: float = 0.62, shadow: bool = True) -> pygame.Surface:
-    """返回缩放后的大肥鱼贴图，用于卡片与半透明预览。"""
     key = (kind, scale, shadow)
     img = _previews.get(key)
     if img is None:
         base = pygame.Surface((C.CELL_W, C.CELL_H), pygame.SRCALPHA)
-        draw_plant(base, kind, C.CELL_W / 2, C.CELL_H / 2, t=0.0, shadow=shadow)
+        draw_plant(base, kind, C.CELL_W / 2, C.CELL_H / 2, t=0.0, shadow=shadow, aux=1.0)
         img = pygame.transform.smoothscale(base, (int(C.CELL_W * scale), int(C.CELL_H * scale)))
         _previews[key] = img
     return img
@@ -676,3 +1611,262 @@ def plant_sprite(kind: str, scale: float = 0.62, shadow: bool = True) -> pygame.
 
 def plant_preview(kind: str, scale: float = 0.62) -> pygame.Surface:
     return plant_sprite(kind, scale)
+
+
+# ---------------- 原版前院草坪、庭院门廊、木栅栏与街道场景 ----------------
+def make_background() -> pygame.Surface:
+    """一次性精绘 1200x760 原版白天前院立体场景并缓存。"""
+    surf = pygame.Surface((C.SCREEN_W, C.SCREEN_H))
+    rnd = random.Random(42)
+
+    # 1. 顶部晴朗蓝天、后院木栅栏与繁茂灌木林（y = 0..144）
+    _vgrad(surf, (0, 0, C.SCREEN_W, C.BOARD_Y + 8), (118, 196, 246), (182, 228, 252))
+    for cx_c, cy_c, cr in ((980, 32, 26), (1012, 28, 32), (1044, 34, 24), (620, 24, 22), (648, 22, 28)):
+        pygame.draw.circle(surf, (245, 252, 255), (cx_c, cy_c), cr)
+
+    # 远景树冠与后院横梁木栅栏
+    for bx in range(180, 1140, 56):
+        bh = rnd.randint(36, 58)
+        pygame.draw.circle(surf, (58, 122, 44), (bx, 74), bh)
+        pygame.draw.circle(surf, (78, 148, 54), (bx - 8, 66), int(bh * 0.78))
+
+    fence_top = 56
+    fence_bot = C.BOARD_Y - 10
+    pygame.draw.rect(surf, (112, 74, 42), (168, fence_top + 14, 956, 8))
+    pygame.draw.rect(surf, (112, 74, 42), (168, fence_bot - 18, 956, 8))
+    for px in range(174, 1120, 26):
+        w = 22
+        top_y = fence_top + (px % 3) * 2
+        plank = [(px, fence_bot), (px, top_y + 8), (px + w // 2, top_y), (px + w, top_y + 8), (px + w, fence_bot)]
+        shade = rnd.randint(-8, 8)
+        wood = (168 + shade, 122 + shade, 76 + shade // 2)
+        pygame.draw.polygon(surf, wood, plank)
+        pygame.draw.line(surf, (196 + shade, 150 + shade, 98), (px + 3, top_y + 8), (px + 3, fence_bot), 2)
+        pygame.draw.polygon(surf, (96, 62, 34), plank, 2)
+
+    # 栅栏脚下的自然层叠灌木丛与小白花
+    bx = 196
+    while bx < 1128:
+        r = rnd.randint(20, 28)
+        by = C.BOARD_Y - rnd.randint(4, 10)
+        pygame.draw.circle(surf, (36, 88, 26), (bx, by), r + 3)
+        pygame.draw.circle(surf, (62, 136, 40), (bx, by - 1), r)
+        pygame.draw.circle(surf, (96, 176, 58), (bx - 5, by - 7), int(r * 0.58))
+        if rnd.random() < 0.36:
+            fx, fy = bx + rnd.randint(-10, 10), by - rnd.randint(2, 10)
+            pygame.draw.circle(surf, (255, 248, 224), (fx, fy), 4)
+            pygame.draw.circle(surf, (255, 196, 46), (fx, fy), 2)
+        bx += rnd.randint(22, 32)
+
+    # 2. 右侧人行道水泥路缘石与柏油马路（x = 1104..1200）
+    _draw_street(surf, rnd)
+
+    # 3. 中央 9x5 立体草皮卷草坪（x = 240..1104, y = 140..700）
+    _draw_lawn(surf, rnd)
+
+    # 4. 左侧庭院木屋、红瓦屋檐、木门廊、花箱窗户与青石板小径（x = 0..240）
+    _draw_house_and_patio(surf, rnd)
+
+    # 5. 底部前景自然层叠树篱暗部压边（y = 704..760），衬托底栏文字与波次进度条
+    _vgrad(surf, (0, C.BOARD_BOTTOM + 6, C.SCREEN_W, C.SCREEN_H - C.BOARD_BOTTOM - 6),
+           (32, 62, 24), (18, 36, 14))
+    bx = 8
+    while bx < C.SCREEN_W + 24:
+        r = rnd.randint(18, 28)
+        by = C.BOARD_BOTTOM + rnd.randint(10, 18)
+        pygame.draw.circle(surf, (38, 78, 28), (bx, by), r)
+        pygame.draw.circle(surf, (56, 108, 38), (bx - 4, by - 4), int(r * 0.62))
+        bx += rnd.randint(20, 30)
+    pygame.draw.rect(surf, (20, 40, 15), (0, C.BOARD_BOTTOM + 18, C.SCREEN_W, C.SCREEN_H - C.BOARD_BOTTOM - 18))
+    pygame.draw.line(surf, (26, 52, 18), (0, C.BOARD_BOTTOM + 6), (C.SCREEN_W, C.BOARD_BOTTOM + 6), 3)
+    return surf
+
+
+def _draw_lawn(surf: pygame.Surface, rnd: random.Random):
+    # 草坪泥土厚边与立体阴影槽
+    outer = pygame.Rect(C.BOARD_X - 10, C.BOARD_Y - 8, C.BOARD_W + 20, C.BOARD_H + 18)
+    pygame.draw.rect(surf, (42, 74, 26), outer.move(0, 4), border_radius=10)
+    pygame.draw.rect(surf, (106, 74, 42), outer, border_radius=9)
+    pygame.draw.rect(surf, (64, 118, 38), outer.inflate(-6, -6), border_radius=7)
+
+    # 原版交错修剪草皮卷：行向明暗条带 + 列向柔和棋盘层次
+    row_tones = (
+        ((122, 198, 66), (108, 184, 56)),
+        ((110, 186, 56), (96, 172, 48)),
+        ((124, 200, 68), (110, 186, 58)),
+        ((108, 184, 54), (94, 170, 46)),
+        ((120, 196, 64), (106, 182, 54)),
+    )
+    for r in range(C.ROWS):
+        y0 = C.BOARD_Y + r * C.CELL_H
+        for c in range(C.COLS):
+            x0 = C.BOARD_X + c * C.CELL_W
+            base = row_tones[r][(r + c) % 2]
+            top_c = _mix(base, (176, 236, 102), 0.14)
+            bot_c = _mix(base, (58, 122, 30), 0.14)
+            _vgrad(surf, (x0, y0, C.CELL_W, C.CELL_H), top_c, bot_c)
+
+            # 细腻草丝纹理与三叶草细节
+            for _ in range(11):
+                gx = rnd.randint(x0 + 5, x0 + C.CELL_W - 6)
+                gy = rnd.randint(y0 + 10, y0 + C.CELL_H - 5)
+                blade_c = _mix(base, (186, 242, 112) if rnd.random() < 0.55 else (56, 124, 28), 0.28)
+                for k in (-2, 0, 2):
+                    pygame.draw.line(surf, blade_c, (gx + k, gy),
+                                     (gx + int(k * 1.6), gy - rnd.randint(4, 8)), 1)
+            if rnd.random() < 0.22:
+                cx_cl = rnd.randint(x0 + 14, x0 + C.CELL_W - 14)
+                cy_cl = rnd.randint(y0 + 16, y0 + C.CELL_H - 14)
+                cc = _mix(base, (64, 138, 34), 0.35)
+                for ca in (0, 2.1, 4.2):
+                    pygame.draw.circle(surf, cc, (int(cx_cl + math.cos(ca) * 2.5),
+                                                  int(cy_cl + math.sin(ca) * 2.5)), 2)
+
+        # 草皮卷之间的柔和压痕过渡
+        if r > 0:
+            pygame.draw.line(surf, (76, 142, 38), (C.BOARD_X, y0), (C.BOARD_RIGHT, y0), 1)
+            pygame.draw.line(surf, (144, 214, 84), (C.BOARD_X, y0 + 1), (C.BOARD_RIGHT, y0 + 1), 1)
+
+    # 栅栏投在第一行草坪顶部的柔和日照阴影
+    shade = pygame.Surface((C.BOARD_W, 14), pygame.SRCALPHA)
+    shade.fill((20, 52, 14, 42))
+    surf.blit(shade, (C.BOARD_X, C.BOARD_Y))
+
+
+def _draw_street(surf: pygame.Surface, rnd: random.Random):
+    sx = C.BOARD_RIGHT + 8
+    top = C.BOARD_Y - 12
+    h = C.BOARD_H + 24
+    # 人行道水泥方块板 + 立体路缘石 + 柏油马路
+    sidewalk_w = 40
+    _hgrad(surf, (sx, top, sidewalk_w, h), (186, 184, 176), (164, 162, 154))
+    for y in range(top, top + h, 58):
+        pygame.draw.line(surf, (132, 130, 122), (sx, y), (sx + sidewalk_w, y), 2)
+        pygame.draw.line(surf, (206, 204, 196), (sx, y + 2), (sx + sidewalk_w, y + 2), 1)
+    # 路缘斜面石
+    curb_x = sx + sidewalk_w
+    pygame.draw.rect(surf, (138, 136, 130), (curb_x, top, 8, h))
+    pygame.draw.line(surf, (212, 210, 202), (curb_x, top), (curb_x, top + h), 2)
+    # 右侧沥青路面与斑驳质感
+    road_x = curb_x + 8
+    road_w = C.SCREEN_W - road_x
+    _hgrad(surf, (road_x, 0, road_w, C.SCREEN_H), (72, 76, 84), (58, 62, 70))
+    for _ in range(140):
+        rx = rnd.randint(road_x + 2, C.SCREEN_W - 2)
+        ry = rnd.randint(8, C.SCREEN_H - 8)
+        c = rnd.choice(((86, 90, 98), (50, 54, 60)))
+        surf.set_at((rx, ry), c)
+    for y in range(40, C.SCREEN_H - 40, 86):
+        pygame.draw.rect(surf, (218, 184, 72), (C.SCREEN_W - 12, y, 5, 42), border_radius=2)
+
+
+def _draw_house_and_patio(surf: pygame.Surface, rnd: random.Random):
+    top = C.BOARD_Y - 16
+    bot = C.BOARD_BOTTOM + 10
+    # 1. 门前青石板庭院步径（割草机停放区 x = 150..232）
+    patio = pygame.Rect(148, top + 6, C.BOARD_X - 156, bot - top - 8)
+    _hgrad(surf, patio, (152, 146, 134), (176, 170, 156))
+    # 错缝圆角青石砖与青苔缝隙
+    y = patio.top + 4
+    row_i = 0
+    while y < patio.bottom - 6:
+        sh = 38 + (row_i % 3) * 8
+        split = patio.left + (34 if row_i % 2 == 0 else 48)
+        stones = [
+            pygame.Rect(patio.left + 4, y, split - patio.left - 6, min(sh - 4, patio.bottom - y - 4)),
+            pygame.Rect(split + 2, y, patio.right - split - 6, min(sh - 4, patio.bottom - y - 4)),
+        ]
+        for st in stones:
+            if st.height < 10 or st.width < 10:
+                continue
+            tone = rnd.randint(-10, 10)
+            sc = (178 + tone, 172 + tone, 158 + tone)
+            pygame.draw.rect(surf, (112, 108, 98), st.move(1, 2), border_radius=7)
+            pygame.draw.rect(surf, sc, st, border_radius=7)
+            pygame.draw.rect(surf, (202 + tone // 2, 196 + tone // 2, 182 + tone // 2),
+                             (st.x + 3, st.y + 2, st.w - 6, 4), border_radius=2)
+        y += sh
+        row_i += 1
+
+    # 2. 房屋木护墙板立面（x = 0..148）
+    wall_w = 148
+    _hgrad(surf, (0, 74, wall_w, bot - 74), (232, 214, 182), (206, 186, 152))
+    for py in range(88, bot, 18):
+        pygame.draw.line(surf, (176, 156, 124), (0, py), (wall_w, py), 2)
+        pygame.draw.line(surf, (244, 230, 202), (0, py + 2), (wall_w, py + 2), 1)
+    # 房屋右侧白色立柱木边线与投向石板路的立体阴影
+    shade = pygame.Surface((16, bot - top), pygame.SRCALPHA)
+    shade.fill((28, 24, 18, 52))
+    surf.blit(shade, (wall_w, top + 6))
+    pygame.draw.rect(surf, (242, 236, 222), (wall_w - 10, 84, 10, bot - 84))
+    pygame.draw.line(surf, (164, 152, 132), (wall_w - 10, 84), (wall_w - 10, bot), 2)
+
+    # 3. 顶部斜坡红陶瓦屋檐（y = 0..108）
+    roof_pts = [(0, 0), (168, 0), (162, 102), (0, 114)]
+    pygame.draw.polygon(surf, (88, 34, 24), [(p[0], p[1] + 7) for p in roof_pts])
+    pygame.draw.polygon(surf, (166, 68, 46), roof_pts)
+    for ry in range(14, 104, 20):
+        for rx in range(-8 + (ry % 16), 160, 22):
+            tile = pygame.Rect(rx, ry, 20, 18)
+            pygame.draw.rect(surf, (132, 48, 32), tile.move(0, 2), border_radius=6)
+            pygame.draw.rect(surf, (184, 78, 54), tile, border_radius=6)
+            pygame.draw.line(surf, (214, 112, 82), (rx + 4, ry + 3), (rx + 15, ry + 3), 2)
+    pygame.draw.line(surf, (238, 228, 208), (0, 112), (162, 100), 6)
+    pygame.draw.line(surf, (138, 120, 96), (0, 116), (162, 104), 2)
+
+    # 4. 两扇带木百叶窗与鲜花窗台盒的温馨玻璃窗
+    for row in (0, 2):
+        wy = C.lane_center(row) + 18
+        win = pygame.Rect(78, wy, 52, 62)
+        # 左右深绿百叶窗板
+        for sx in (win.left - 13, win.right + 2):
+            sh = pygame.Rect(sx, win.y + 2, 11, win.h - 4)
+            pygame.draw.rect(surf, (58, 104, 54), sh, border_radius=2)
+            for ly in range(sh.top + 5, sh.bottom - 4, 6):
+                pygame.draw.line(surf, (38, 72, 34), (sh.left + 2, ly), (sh.right - 2, ly), 1)
+        pygame.draw.rect(surf, (124, 84, 48), win.inflate(8, 8), border_radius=4)
+        _vgrad(surf, win, (164, 214, 242), (218, 240, 250))
+        # 玻璃斜向高光 + 十字白窗棂
+        pygame.draw.polygon(surf, (238, 250, 255),
+                            [(win.x + 6, win.y + 4), (win.x + 20, win.y + 4),
+                             (win.x + 8, win.y + 32), (win.x + 4, win.y + 24)])
+        pygame.draw.line(surf, (242, 236, 220), (win.centerx, win.top), (win.centerx, win.bottom), 4)
+        pygame.draw.line(surf, (242, 236, 220), (win.left, win.centery), (win.right, win.centery), 4)
+        pygame.draw.rect(surf, (244, 238, 224), win, 3, border_radius=3)
+        # 窗台木花箱与小红黄花朵
+        box = pygame.Rect(win.x - 6, win.bottom + 2, win.w + 12, 13)
+        pygame.draw.rect(surf, (138, 88, 48), box, border_radius=3)
+        pygame.draw.rect(surf, (92, 56, 28), box, 2, border_radius=3)
+        for fx_off, fc in ((6, (238, 72, 68)), (18, (255, 206, 56)), (31, (242, 96, 128)),
+                           (44, (255, 212, 62)), (54, (236, 74, 66))):
+            fx = box.x + fx_off
+            pygame.draw.circle(surf, (62, 138, 42), (fx, box.y - 2), 5)
+            pygame.draw.circle(surf, fc, (fx, box.y - 4), 3.5)
+
+    # 5. 前院入户木门、台阶与棕榈迎宾地垫
+    door = pygame.Rect(14, C.BOARD_BOTTOM - 148, 76, 136)
+    pygame.draw.rect(surf, (242, 236, 222), door.inflate(12, 12),
+                     border_top_left_radius=12, border_top_right_radius=12)
+    pygame.draw.rect(surf, (148, 136, 116), door.inflate(12, 12), 2,
+                     border_top_left_radius=12, border_top_right_radius=12)
+    _vgrad(surf, door, (146, 88, 48), (112, 64, 34))
+    pygame.draw.rect(surf, (78, 44, 22), door, 3, border_radius=4)
+    # 门上半圆观景玻璃与下部雕花方框
+    pane = pygame.Rect(door.x + 14, door.y + 14, door.w - 28, 38)
+    _vgrad(surf, pane, (255, 232, 162), (232, 186, 98))
+    pygame.draw.rect(surf, (86, 48, 24), pane, 3, border_radius=4)
+    pygame.draw.line(surf, (86, 48, 24), (pane.centerx, pane.top), (pane.centerx, pane.bottom), 2)
+    for py_off in (64, 98):
+        inset = pygame.Rect(door.x + 14, door.y + py_off, door.w - 28, 24)
+        pygame.draw.rect(surf, (94, 54, 28), inset, 2, border_radius=3)
+    pygame.draw.circle(surf, (242, 202, 78), (door.right - 11, door.centery + 10), 4.5)
+    pygame.draw.circle(surf, (148, 108, 26), (door.right - 11, door.centery + 10), 4.5, 1)
+
+    # 门廊石阶与迎宾棕垫
+    step = pygame.Rect(6, door.bottom, 134, 18)
+    pygame.draw.rect(surf, (166, 160, 148), step, border_radius=3)
+    pygame.draw.rect(surf, (116, 110, 100), step, 2, border_radius=3)
+    mat = pygame.Rect(98, door.centery + 14, 44, 72)
+    pygame.draw.rect(surf, (168, 118, 68), mat, border_radius=5)
+    pygame.draw.rect(surf, (108, 70, 36), mat, 3, border_radius=5)
+    pygame.draw.rect(surf, (136, 88, 46), mat.inflate(-10, -12), 2, border_radius=3)

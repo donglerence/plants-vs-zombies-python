@@ -1,4 +1,4 @@
-"""波次与关卡进度管理。"""
+"""波次与关卡进度管理：冒险 / 无尽 / 传送带三种模式共用同一个波次管理器。"""
 
 from __future__ import annotations
 
@@ -11,52 +11,124 @@ REST_TIME = 8.0         # 两波之间的间隔
 SPAWN_INTERVAL = 2.4    # 普通波次里僵尸的出没间隔
 FLAG_SPAWN_INTERVAL = 1.1  # 大波僵尸的出没间隔
 
-WAVES = [
+MODES = ("adventure", "endless", "conveyor")
+
+# 冒险模式：12 波，第 5、9、11、12 波是带旗帜的大波
+ADVENTURE_WAVES = [
     {"zombies": ["normal"] * 2},
     {"zombies": ["normal"] * 3},
     {"zombies": ["normal"] * 2 + ["cone"] * 2},
+    {"zombies": ["normal"] * 3 + ["cone"] * 2 + ["pole"]},
+    {"zombies": ["normal"] * 4 + ["cone"] * 2 + ["paper"] * 2 + ["flag"], "flag": True},
+    {"zombies": ["pole"] * 2 + ["cone"] * 2 + ["bucket"] * 2},
+    {"zombies": ["paper"] * 3 + ["bucket"] * 2 + ["cone"] * 2},
+    {"zombies": ["normal"] * 4 + ["pole"] * 3 + ["bucket"] * 2},
+    {"zombies": ["paper"] * 3 + ["bucket"] * 3 + ["pole"] * 3 + ["flag"], "flag": True},
+    {"zombies": ["cone"] * 3 + ["bucket"] * 4 + ["paper"] * 3 + ["pole"] * 2},
+    {"zombies": ["normal"] * 6 + ["cone"] * 3 + ["pole"] * 3 + ["paper"] * 3 + ["giant"] + ["flag"],
+     "flag": True},
+    {"zombies": ["giant"] * 2 + ["bucket"] * 4 + ["paper"] * 4 + ["pole"] * 4 + ["cone"] * 4
+     + ["normal"] * 6 + ["flag"], "flag": True},
+]
+WAVES = ADVENTURE_WAVES
+
+# 传送带模式：没有阳光，波次略短一些，但僵尸更密
+CONVEYOR_WAVES = [
+    {"zombies": ["normal"] * 3},
     {"zombies": ["normal"] * 3 + ["cone"] * 2},
-    {"zombies": ["normal"] * 4 + ["cone"] * 2 + ["flag"], "flag": True},
-    {"zombies": ["normal"] * 2 + ["cone"] * 2 + ["bucket"] * 2},
-    {"zombies": ["cone"] * 3 + ["bucket"] * 2},
-    {"zombies": ["normal"] * 4 + ["cone"] * 3},
-    {"zombies": ["cone"] * 3 + ["bucket"] * 3},
-    {"zombies": ["normal"] * 6 + ["cone"] * 4 + ["bucket"] * 3 + ["flag"], "flag": True},
+    {"zombies": ["normal"] * 2 + ["cone"] * 2 + ["pole"] * 2},
+    {"zombies": ["paper"] * 2 + ["cone"] * 3 + ["flag"], "flag": True},
+    {"zombies": ["bucket"] * 3 + ["pole"] * 3 + ["normal"] * 2},
+    {"zombies": ["paper"] * 3 + ["bucket"] * 3 + ["cone"] * 3},
+    {"zombies": ["giant"] + ["pole"] * 3 + ["cone"] * 3 + ["normal"] * 3 + ["flag"], "flag": True},
+    {"zombies": ["giant"] * 2 + ["bucket"] * 4 + ["paper"] * 3 + ["pole"] * 3 + ["normal"] * 4
+     + ["flag"], "flag": True},
 ]
 
 
+def endless_wave(index: int) -> dict:
+    """无尽模式：按波数生成僵尸，越往后越多、越硬。"""
+    n = index
+    pool: list[tuple[str, int]] = [("normal", 6)]
+    if n >= 1:
+        pool.append(("cone", 4))
+    if n >= 2:
+        pool.append(("pole", 3))
+    if n >= 3:
+        pool.append(("paper", 3))
+    if n >= 4:
+        pool.append(("bucket", 4))
+    kinds = [k for k, _ in pool]
+    weights = [w for _, w in pool]
+    count = 3 + int(n * 1.5)
+    huge = n % 5 == 4
+    if huge:
+        count = int(count * 1.5)
+    zombies = random.choices(kinds, weights, k=count)
+    if huge:
+        zombies.append("flag")
+    if n % 10 == 9:
+        zombies += ["giant"] * (1 + n // 20)
+    elif n >= 14 and n % 4 == 3:
+        zombies.append("giant")
+    return {"zombies": zombies, "flag": huge or n % 10 == 9}
+
+
 class WaveManager:
-    def __init__(self):
+    def __init__(self, mode: str = "adventure"):
+        self.mode = mode
+        self.endless = mode == "endless"
+        self.table = CONVEYOR_WAVES if mode == "conveyor" else ADVENTURE_WAVES
         self.index = -1                 # -1 表示还在准备阶段
         self.timer = PREP_TIME
         self.queue: list[str] = []
         self.spawn_timer = 0.0
         self.rest = 0.0
         self.spawned = 0
-        self.total = sum(len(w["zombies"]) for w in WAVES)
+        self.current: dict = {"zombies": []}
+        self.current_size = 1
         self.finished = False
 
+        self.total = 0 if self.endless else sum(len(w["zombies"]) for w in self.table)
         total = 0
-        self.marks: list[float] = []
-        for wave in WAVES:
-            total += len(wave["zombies"])
-            self.marks.append(total / self.total)
+        self.marks: list[float] = []        # 每波结束处在进度条上的位置
+        self.flag_marks: list[float] = []   # 其中带旗帜的大波
+        if not self.endless:
+            for wave in self.table:
+                total += len(wave["zombies"])
+                self.marks.append(total / self.total)
+                if wave.get("flag"):
+                    self.flag_marks.append(total / self.total)
 
+    # ---------------- 查询 ----------------
     @property
     def wave_number(self) -> int:
         return max(1, self.index + 1)
 
     @property
     def wave_count(self) -> int:
-        return len(WAVES)
+        return 0 if self.endless else len(self.table)
+
+    @property
+    def hp_mult(self) -> float:
+        """无尽模式下僵尸血量随波数缓慢增长。"""
+        return 1.0 + 0.05 * max(0, self.index) if self.endless else 1.0
 
     @property
     def progress(self) -> float:
+        if self.endless:  # 无尽模式：显示当前这一波的出怪进度
+            if self.index < 0:
+                return 0.0
+            return 1.0 - len(self.queue) / max(1, self.current_size)
         return min(1.0, self.spawned / self.total)
 
-    def _is_flag_wave(self, index: int) -> bool:
-        return bool(WAVES[index].get("flag"))
+    def _wave(self, index: int) -> dict:
+        return self.current if self.endless else self.table[index]
 
+    def _is_flag_wave(self, index: int) -> bool:
+        return bool(self._wave(index).get("flag"))
+
+    # ---------------- 更新 ----------------
     def update(self, dt: float, game) -> None:
         if self.finished:
             return
@@ -77,7 +149,7 @@ class WaveManager:
                 self.spawn_timer += base * random.uniform(0.78, 1.22)
             return
 
-        if self.index >= len(WAVES) - 1:
+        if not self.endless and self.index >= len(self.table) - 1:
             if not game.live_zombies():
                 self.finished = True
             return
@@ -88,15 +160,22 @@ class WaveManager:
 
     def _begin_wave(self, game) -> None:
         self.index += 1
-        self.queue = list(WAVES[self.index]["zombies"])
+        if self.endless:
+            self.current = endless_wave(self.index)
+        self.queue = list(self._wave(self.index)["zombies"])
+        self.current_size = max(1, len(self.queue))
         random.shuffle(self.queue)
         self.spawn_timer = 0.25
         self.rest = REST_TIME
         if self._is_flag_wave(self.index):
-            if self.index == len(WAVES) - 1:
+            last = not self.endless and self.index == len(self.table) - 1
+            if last:
                 game.announce(assets.tr("final_wave"), (255, 128, 96))
             else:
                 game.announce(assets.tr("huge_wave"), (255, 196, 96))
+            game.audio.play("wave", 0.85)
+        elif "giant" in self.queue:
+            game.announce(assets.tr("gargantuar"), (255, 150, 110))
             game.audio.play("wave", 0.85)
         else:
             game.audio.play("wave", 0.2)

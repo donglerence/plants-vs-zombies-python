@@ -42,6 +42,18 @@ SLOW_DURATION = 3.0
 SLOW_FACTOR = 0.45
 CHERRY_DAMAGE = 1800.0
 CHERRY_RADIUS = CELL_W * 1.55
+MINE_ARM_TIME = 9.0          # 地雷鱼装填时间
+MINE_DAMAGE = 1800.0
+MINE_RADIUS = CELL_W * 0.95
+CHOMP_RANGE = CELL_W * 1.15  # 食人鱼的咬合距离
+CHOMP_TIME = 16.0            # 吞下普通僵尸后的消化时间
+CHOMP_VS_GIANT = 900.0       # 咬巨人只能造成伤害，吞不下
+FIRE_DAMAGE = 1800.0
+FOOD_MAX = 3                 # 鱼食最多存几份
+FOOD_DROP_CHANCE = 0.09      # 普通僵尸死亡掉鱼食的概率
+BOOST_TIME = 6.0             # 鱼食加持时长
+BELT_INTERVAL = 4.2          # 传送带出卡间隔
+BELT_MAX = 10
 
 # ---------------- 颜色 ----------------
 WHITE = (255, 255, 255)
@@ -104,34 +116,52 @@ class PlantSpec:
     burst: int = 1
     sun_interval: float = 0.0
     sun_amount: int = 0
+    belt_weight: int = 0     # 传送带模式里出现的权重（0 表示不出现）
 
 
-PLANT_ORDER = ("sunflower", "peashooter", "wallnut", "snowpea", "repeater", "cherrybomb")
+PLANT_ORDER = ("sunflower", "peashooter", "wallnut", "snowpea", "repeater", "cherrybomb",
+               "mine", "chomper", "threepeater", "jalapeno")
 
 PLANTS: dict[str, PlantSpec] = {
     "sunflower": PlantSpec(
-        "sunflower", "太阳大肥鱼", "Sunny Fat Fish", "头顶太阳，定时吐出阳光", "Balances the sun and drops sun over time",
+        "sunflower", "向日葵", "Sunflower", "持续生产额外的阳光", "Produces extra sun over time",
         cost=50, cooldown=7.0, hp=300, sun_interval=10.0, sun_amount=25,
     ),
     "peashooter": PlantSpec(
-        "peashooter", "泡泡大肥鱼", "Bubble Fat Fish", "鼓起腮帮喷射泡泡", "Spits bubbles along its lane",
-        cost=100, cooldown=7.0, hp=300, fire_interval=1.4, damage=20,
+        "peashooter", "豌豆射手", "Peashooter", "向本行僵尸发射豌豆", "Shoots peas at attacking zombies",
+        cost=100, cooldown=7.0, hp=300, fire_interval=1.4, damage=20, belt_weight=5,
     ),
     "wallnut": PlantSpec(
-        "wallnut", "鼓鼓大肥鱼", "Puffy Fat Fish", "把自己吹成圆球挡住僵尸", "Puffs up into a bouncy shield",
-        cost=50, cooldown=20.0, hp=4000,
+        "wallnut", "坚果墙", "Wall-nut", "拥有坚硬外壳，阻挡僵尸前进", "Hard outer shell blocks zombies",
+        cost=50, cooldown=20.0, hp=4000, belt_weight=4,
     ),
     "snowpea": PlantSpec(
-        "snowpea", "冰霜大肥鱼", "Frost Fat Fish", "吐出冰泡泡，冻慢僵尸", "Icy bubbles slow zombies down",
-        cost=175, cooldown=8.0, hp=300, fire_interval=1.5, damage=20,
+        "snowpea", "寒冰射手", "Snow Pea", "发射寒冰豌豆，造成伤害并减速", "Fires frozen peas that slow zombies",
+        cost=175, cooldown=8.0, hp=300, fire_interval=1.5, damage=20, belt_weight=3,
     ),
     "repeater": PlantSpec(
-        "repeater", "双泡大肥鱼", "Twin Bubble Fish", "左右开弓，一次两颗泡泡", "Fires two bubbles per volley",
-        cost=200, cooldown=8.0, hp=300, fire_interval=1.5, damage=20, burst=2,
+        "repeater", "双发射手", "Repeater", "每次连续发射两颗豌豆", "Fires two peas at a time",
+        cost=200, cooldown=8.0, hp=300, fire_interval=1.5, damage=20, burst=2, belt_weight=2,
     ),
     "cherrybomb": PlantSpec(
-        "cherrybomb", "河豚大肥鱼", "Puffer Bomb Fish", "气成河豚，炸飞周围僵尸", "Inflates and blows up nearby zombies",
-        cost=150, cooldown=35.0, hp=300,
+        "cherrybomb", "樱桃炸弹", "Cherry Bomb", "引爆周围区域内的所有僵尸", "Blows up all zombies in an area",
+        cost=150, cooldown=35.0, hp=300, belt_weight=3,
+    ),
+    "mine": PlantSpec(
+        "mine", "土豆地雷", "Potato Mine", "需要时间破土准备，一碰即炸", "Takes time to arm, explodes on contact",
+        cost=25, cooldown=20.0, hp=300, belt_weight=4,
+    ),
+    "chomper": PlantSpec(
+        "chomper", "大嘴花", "Chomper", "一口吞下整只僵尸，咀嚼时脆弱", "Devours a zombie whole, vulnerable while chewing",
+        cost=150, cooldown=8.0, hp=300, belt_weight=2,
+    ),
+    "threepeater": PlantSpec(
+        "threepeater", "三线射手", "Threepeater", "同时在三条路线上发射豌豆", "Shoots peas across three lanes",
+        cost=325, cooldown=8.0, hp=300, fire_interval=1.5, damage=20, belt_weight=1,
+    ),
+    "jalapeno": PlantSpec(
+        "jalapeno", "火爆辣椒", "Jalapeno", "化作烈焰摧毁整条路线上的僵尸", "Destroys an entire lane of zombies",
+        cost=125, cooldown=35.0, hp=300, belt_weight=3,
     ),
 }
 
@@ -145,6 +175,12 @@ class ZombieSpec:
     hp: int
     speed: float
     score: int = 10
+    rage_below: float = 0.0    # 血量低于它就暴怒（读报僵尸报纸被打烂）
+    rage_speed: float = 1.0
+    jumper: bool = False       # 撑杆跳
+    run_speed: float = 0.0
+    smash: float = 0.0         # >0 表示每次攻击一次性砸下的伤害（巨人）
+    smash_interval: float = 1.6
 
 
 ZOMBIES: dict[str, ZombieSpec] = {
@@ -152,36 +188,62 @@ ZOMBIES: dict[str, ZombieSpec] = {
     "cone": ZombieSpec("cone", "路障僵尸", "Conehead Zombie", hp=350, speed=20.0, score=15),
     "bucket": ZombieSpec("bucket", "铁桶僵尸", "Buckethead Zombie", hp=550, speed=18.0, score=20),
     "flag": ZombieSpec("flag", "旗帜僵尸", "Flag Zombie", hp=220, speed=26.0, score=15),
+    "pole": ZombieSpec("pole", "撑杆僵尸", "Pole Vaulting Zombie", hp=340, speed=20.0, score=25,
+                       jumper=True, run_speed=44.0),
+    "paper": ZombieSpec("paper", "读报僵尸", "Newspaper Zombie", hp=360, speed=19.0, score=25,
+                        rage_below=210.0, rage_speed=2.5),
+    "giant": ZombieSpec("giant", "巨人僵尸", "Gargantuar", hp=3200, speed=13.0, score=150,
+                        smash=1100.0, smash_interval=1.7),
 }
 
 
 # ---------------- 文案 ----------------
 # 中文 / English，若系统缺少中文字体会自动使用英文
 TEXTS: dict[str, tuple[str, str]] = {
-    "title": ("大肥鱼大战僵尸", "FAT FISH vs ZOMBIES"),
-    "subtitle": ("DeepSeek 大肥鱼 · Python 版", "DeepSeek fat fish · Python · pygame"),
+    "title": ("植物大战僵尸", "PLANTS vs. ZOMBIES"),
+    "subtitle": ("经典庭院防线 · 2.5D 重制版", "Classic Front Yard · 2.5D Remastered"),
     "start": ("开始游戏", "START GAME"),
-    "menu_hint": ("守住草坪，别让僵尸走进房子！", "Defend the lawn. Don't let them in!"),
-    "ctrl1": ("点击阳光收集 · 点击卡片选大肥鱼 · 点击草坪种下", "Click sun to collect · pick a fish · click a tile"),
-    "ctrl2": ("空格 暂停    M 静音    R 重开    Esc 取消选择", "SPACE pause    M mute    R restart    ESC cancel"),
-    "paused": ("游戏暂停", "PAUSED"),
-    "resume": ("按 空格 继续", "Press SPACE to resume"),
-    "victory": ("胜利！", "VICTORY!"),
-    "victory_sub": ("你守住了房子，僵尸们被击退了！", "You defended the house. The zombies are gone!"),
-    "defeat": ("僵尸吃掉了你的大肥鱼！", "THE ZOMBIES ATE YOUR FAT FISH!"),
-    "defeat_sub": ("别灰心，再试一次吧。", "Don't give up. Try again."),
-    "restart": ("重新开始", "PLAY AGAIN"),
-    "wave": ("第 {n} 波 / 共 {total} 波", "Wave {n} / {total}"),
-    "huge_wave": ("一大波僵尸即将来袭！", "A huge wave of zombies is coming!"),
-    "final_wave": ("最后一波！全力防守！", "Final wave! Hold the line!"),
-    "prep": ("准备防守！", "Get ready!"),
-    "shovel": ("铲子", "Shovel"),
-    "shovel_desc": ("移除一只大肥鱼", "Remove one fat fish"),
+    "menu_hint": ("守卫前院草坪，绝不能让僵尸闯进家门！", "Defend your lawn — don't let the zombies eat your brains!"),
+    "ctrl1": ("点击收集阳光 · 选卡种植物 · 右键取消", "Click sun · pick card · plant on lawn"),
+    "ctrl2": ("空格 暂停  F 能量豆  R 重开  M 静音  Q 菜单", "SPACE pause  F food  R restart  M mute  Q menu"),
+    "paused": ("游戏暂停", "GAME PAUSED"),
+    "resume": ("按 空格 继续战斗", "Press SPACE to resume"),
+    "victory": ("关卡胜利！", "VICTORY!"),
+    "victory_sub": ("你成功守住了庭院，僵尸大军溃不成军！", "You defended the house. The zombies have been repelled!"),
+    "defeat": ("僵尸吃掉了你的脑子！", "THE ZOMBIES ATE YOUR BRAINS!"),
+    "defeat_sub": ("防线失守了，重整旗鼓再来一局吧。", "NOOOOOO! Regroup and try again."),
+    "restart": ("再玩一次", "TRY AGAIN"),
+    "wave": ("第 {n} / {total} 波", "Wave {n} / {total}"),
+    "huge_wave": ("一大波僵尸正在接近！", "A HUGE WAVE OF ZOMBIES IS APPROACHING!"),
+    "final_wave": ("最后一波！死守防线！", "FINAL WAVE! HOLD THE LINE!"),
+    "prep": ("准备种植植物！", "Ready... Set... PLANT!"),
+    "shovel": ("铁铲", "Shovel"),
+    "shovel_desc": ("铲除一株已种下的植物", "Dig up a plant to clear a tile"),
     "score": ("得分 {n}", "Score {n}"),
     "sun": ("阳光", "SUN"),
-    "hint_sun": ("阳光不足", "Not enough sun"),
-    "hint_cd": ("冷却中", "Cooling down"),
-    "hint_occupied": ("这里已经有大肥鱼了", "Tile is occupied"),
+    "hint_sun": ("阳光不足！", "Not enough sun!"),
+    "hint_cd": ("种子还在装填冷却中", "Seed packet is recharging"),
+    "hint_occupied": ("这格草坪已经种了植物", "This lawn tile is occupied"),
+    "mode_adventure": ("冒险模式", "ADVENTURE"),
+    "mode_endless": ("无尽生存", "SURVIVAL: ENDLESS"),
+    "mode_conveyor": ("传送带关卡", "CONVEYOR-BELT"),
+    "mode_adventure_desc": ("12 波庭院攻防 · 十种经典植物", "12 lawn waves · all 10 classic plants"),
+    "mode_endless_desc": ("尸潮逐波强化 · 挑战生存极限", "Relentless waves · beat your best record"),
+    "mode_conveyor_desc": ("无需阳光 · 传送带随机发卡作战", "No sun · deploy plants off the belt"),
+    "best": ("最高纪录：第 {wave} 波 · {score} 分", "Best: Wave {wave} · {score} pts"),
+    "wave_endless": ("无尽 · 第 {n} 波", "Endless · Wave {n}"),
+    "food": ("能量豆", "PLANT FOOD"),
+    "food_desc": ("喂给任意植物，激发潜能大招", "Feed any plant to unleash its superpower"),
+    "hint_food": ("点击一株植物喂食能量豆", "Click a plant to use Plant Food"),
+    "hint_nofood": ("还没有能量豆", "No Plant Food available"),
+    "ctrl3": ("F 能量豆    Q 返回菜单", "F Plant Food    Q Menu"),
+    "to_menu": ("返回主菜单", "MAIN MENU"),
+    "menu_btn": ("菜单", "MENU"),
+    "resume_btn": ("继续游戏", "RESUME"),
+    "survived": ("你在尸潮中坚守了 {n} 波", "You survived {n} waves of zombies"),
+    "new_best": ("刷新最高纪录！", "NEW SURVIVAL RECORD!"),
+    "gargantuar": ("警告：伽刚特尔巨人来袭！", "WARNING: Gargantuar approaching!"),
+    "belt_hint": ("传送带已启动！拾取卡包部署防线！", "Conveyor running! Grab seed packets and plant!"),
 }
 
 
