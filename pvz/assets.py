@@ -515,10 +515,12 @@ def draw_plant(surf, kind: str, cx: float, cy: float, t: float = 0.0,
 
 
 def _plant_body(surf, kind, cx, cy, t, hp_ratio, flash, shadow, aux):
-    if shadow:
+    if shadow and kind != "lilypad":
         rx = 31 if kind in ("wallnut", "cherrybomb", "threepeater") else 27
         _ground_shadow(surf, cx, cy + 43, rx, 8.5)
-    if kind == "sunflower":
+    if kind == "lilypad":
+        _draw_lilypad(surf, cx, cy, t, flash)
+    elif kind == "sunflower":
         _draw_sunflower(surf, cx, cy, t, flash)
     elif kind == "peashooter":
         _draw_peashooter(surf, cx, cy, t, flash, variant="pea")
@@ -1059,13 +1061,91 @@ def _draw_jalapeno(surf, cx, cy, t, flash):
         _pd.polygon(surf, C.WHITE, [(bx + tx - 2, by + 2.5), (bx + tx + 2, by + 2.5), (bx + tx, by + 7)])
 
 
-# ---------------- 七种原版西装僵尸与特殊僵尸 ----------------
+def _draw_lilypad(surf, cx, cy, t, flash):
+    """泳池睡莲：漂浮的大荷叶 + V 形缺口与叶脉 + 水波涟漪 + 含苞粉莲。"""
+    bob = math.sin(t * 1.9) * 1.4
+    px, py = cx, cy + 24 + bob
+    rx, ry = 38.0, 21.0
+
+    # 晃动的水波涟漪
+    for i in range(2):
+        k = (t * 0.4 + i * 0.5) % 1.0
+        rw = rx + 3 + k * 8
+        rh = ry + 2 + k * 4
+        _pd.ellipse(surf, (196, 236, 252), (px - rw, py - rh + 1, rw * 2, rh * 2), 1 + i)
+
+    # 叶片本体：深绿厚边 + 受光叶面
+    _shaded_oval(surf, px, py, rx, ry,
+                 (88, 178, 66), (42, 118, 40), (160, 228, 102), (20, 68, 28),
+                 flash=flash, spec=False, outline_w=2.2)
+
+    # V 形缺口（深色叶背阴影与水面切入感）
+    notch = [(px - 4, py + 2), (px + 37, py - 8), (px + 36, py + 4)]
+    _pd.polygon(surf, (34, 98, 52), notch)
+    _pd.lines(surf, (22, 70, 30), False, [(px - 4, py + 2), (px + 37, py - 8)], 1.8)
+    _pd.lines(surf, (22, 70, 30), False, [(px - 4, py + 2), (px + 36, py + 4)], 1.8)
+
+    # 放射状叶脉
+    vein = (176, 236, 124)
+    for ang in (-1.95, -1.25, -0.62, 0.1, 0.72, 1.4, 2.1, 2.75):
+        ex = px - 3 + math.cos(ang) * (rx - 8)
+        ey = py + math.sin(ang) * (ry - 4)
+        _pd.line(surf, vein, (px - 3, py + 1), (ex, ey), 1.4)
+    _pd.circle(surf, (206, 242, 150), (px - 3, py + 1), 2.6)
+
+    # 叶面高光弧
+    _pd.lines(surf, (214, 246, 176), False,
+              [(px - 24, py - 8), (px - 16, py - 13), (px - 6, py - 15)], 2.2)
+
+    # 含苞粉莲点缀在叶缘
+    fx, fy = px - 2, py - ry - 3
+    _shaded_oval(surf, fx, fy + 4, 9, 4.5, (246, 150, 186), (190, 86, 128), (255, 214, 232),
+                 (120, 42, 78), flash=flash, spec=False, outline_w=1.4)
+    for ox, ang in ((-7, -0.55), (0, 0.0), (7, 0.55)):
+        _shaded_oval(surf, fx + ox, fy - 3 - (1 if ox == 0 else 0), 4.6, 7.5,
+                     (252, 168, 200), (206, 98, 140), (255, 232, 242),
+                     (132, 50, 86), angle=ang, flash=flash, spec=False, outline_w=1.2)
+    _pd.circle(surf, (255, 226, 128), (fx, fy + 1), 2.6)
+
+
+# ---------------- 八种原版西装僵尸与特殊僵尸 ----------------
 ZOMBIE_SIZE = {"giant": 1.52}
 
 
+def _draw_submerged_snorkel(surf, x, y, t):
+    """潜行在水下的潜水僵尸：只露出随波晃动的呼吸管、气泡与环形涟漪。"""
+    wy = int(y + 24)
+    ix = int(x)
+    for i in range(2):
+        k = (t * 0.55 + i * 0.5) % 1.0
+        rw = int(22 + k * 22)
+        rh = int(5 + k * 4)
+        pygame.draw.ellipse(surf, (214, 242, 255), (ix - rw, wy - rh + 2, rw * 2, rh * 2), 1)
+    pygame.draw.ellipse(surf, (32, 104, 138), (ix - 16, wy - 3, 32, 8))
+    pygame.draw.ellipse(surf, (108, 188, 222), (ix - 13, wy - 2, 26, 6))
+    # 呼吸管与波纹
+    sway = math.sin(t * 3.0) * 2.4
+    top = (int(x + 6 + sway), wy - 27)
+    mid = (int(x + 2 + sway * 0.5), wy - 12)
+    pygame.draw.lines(surf, (32, 42, 48), False, [(ix - 2, wy + 2), mid, top], 5)
+    pygame.draw.lines(surf, (250, 202, 66), False, [(ix - 2, wy + 2), mid, top], 3)
+    pygame.draw.circle(surf, (32, 42, 48), top, 4)
+    pygame.draw.circle(surf, (250, 202, 66), top, 3)
+    # 上浮气泡
+    for i in range(3):
+        k = (t * 0.8 + i * 0.34) % 1.0
+        bx = int(x - 10 + i * 9 + math.sin(t * 4.0 + i * 1.7) * 3)
+        by = int(wy - 6 - k * 20)
+        pygame.draw.circle(surf, (220, 246, 255), (bx, by), max(1, int(1.4 + k * 2.2)), 1)
+
+
 def draw_zombie(surf, x, y, kind, t=0.0, eating=False, slow=False, flash=0.0, hp_ratio=1.0,
-                raged=False, pole=True, jump=0.0, smash=0.0, show_hp=True):
+                raged=False, pole=True, jump=0.0, smash=0.0, show_hp=True,
+                ducky=False, submerged=False):
     """(x, y) 为躯干中心，脚底在 y + 40。"""
+    if submerged:
+        _draw_submerged_snorkel(surf, x, y, t)
+        return
     size = ZOMBIE_SIZE.get(kind, 1.0)
     feet = y + 40
     ck = None
@@ -1073,9 +1153,9 @@ def draw_zombie(surf, x, y, kind, t=0.0, eating=False, slow=False, flash=0.0, hp
         tq = int((t % 6.283) * 18)
         t = tq / 18.0
         smash_q = int(smash * 12) if (kind == "giant" and eating) else 0
-        ck = ("zom", kind, tq, eating, slow, raged, pole, smash_q)
+        ck = ("zom", kind, tq, eating, slow, raged, pole, smash_q, ducky)
     _ssaa(surf, x, feet, 102, 56, 130, 14, _zombie_body, x, y, kind, t, eating, slow, flash,
-          raged, pole, jump, smash, size=size, bg=(88, 102, 74), cache_key=ck)
+          raged, pole, jump, smash, ducky, size=size, bg=(88, 102, 74), cache_key=ck)
     if show_hp and hp_ratio < 0.999:
         w = int(40 * (1.0 + (size - 1.0) * 0.8))
         top = feet - (120 if size == 1.0 else 124 * size) + (12 if kind == "giant" else 0)
@@ -1103,6 +1183,10 @@ def _zombie_palette(kind: str, slow: bool, raged: bool, flash: float):
     if kind == "pole":
         coat, coat_d, coat_l = (196, 48, 44), (134, 26, 26), (238, 96, 86)
         pants, pants_d, pants_l = (182, 44, 42), (124, 24, 24), (222, 86, 80)
+    elif kind == "snorkel":
+        skin, skin_d, skin_l, skin_o = (124, 178, 162), (76, 126, 116), (176, 226, 208), (28, 56, 52)
+        coat, coat_d, coat_l = (52, 124, 158), (30, 82, 112), (96, 172, 206)
+        pants, pants_d, pants_l = (42, 92, 126), (24, 58, 86), (82, 138, 174)
     elif kind == "paper":
         coat, coat_d, coat_l = (122, 68, 82), (78, 38, 50), (164, 106, 120)
         pants, pants_d, pants_l = (88, 96, 108), (54, 60, 72), (126, 134, 148)
@@ -1154,12 +1238,22 @@ def _draw_zombie_hand(surf, hx: float, hy: float, pal, scale: float = 1.0):
                  pal["skin"], pal["skin_d"], pal["skin_l"], pal["skin_o"], spec=False, outline_w=1.4)
 
 
-def _zombie_body(surf, x, y, kind, t, eating, slow, flash, raged, pole, jump, smash):
+def _draw_water_wake(surf, cx: float, cy: float, rx: float = 30.0, ry: float = 7.0):
+    """泳池水面上的环形浪花与浅色波纹。"""
+    _pd.ellipse(surf, (32, 108, 146), (cx - rx, cy - ry, rx * 2, ry * 2))
+    _pd.ellipse(surf, (128, 202, 234), (cx - rx + 2, cy - ry + 1.5, (rx - 2) * 2, (ry - 1.5) * 2))
+    _pd.ellipse(surf, (228, 246, 255), (cx - rx * 0.72, cy - ry * 0.35, rx * 1.44, ry * 0.7), 1)
+
+
+def _zombie_body(surf, x, y, kind, t, eating, slow, flash, raged, pole, jump, smash, ducky=False):
     ground = y + 40
     pal = _zombie_palette(kind, slow, raged, flash)
 
     air = min(1.0, -jump / 46.0) if jump < 0 else 0.0
-    _ground_shadow(surf, x - 2, ground + 1, max(12, 26 - air * 9), max(4, 7.5 - air * 2.5))
+    if ducky:
+        _draw_water_wake(surf, x - 2, ground + 1)
+    else:
+        _ground_shadow(surf, x - 2, ground + 1, max(12, 26 - air * 9), max(4, 7.5 - air * 2.5))
 
     y = y + jump
     running = kind == "pole" and pole and not eating
@@ -1244,6 +1338,15 @@ def _zombie_body(surf, x, y, kind, t, eating, slow, flash, raged, pole, jump, sm
             _pd.polygon(surf, _with_flash((204, 42, 38), flash),
                         [(px + 0.4, py) for px, py in tie])
 
+    if ducky:
+        # 原版泳池鸭子救生圈：明黄充气圆环 + 小黄鸭头
+        _shaded_oval(surf, tx, ty + 16, 20, 7.5, (250, 204, 62), (190, 132, 20), (255, 238, 140),
+                     (92, 58, 12), flash=flash, spec=False, outline_w=1.8)
+        _shaded_oval(surf, tx - 20, ty + 11, 6.2, 5.6, (255, 220, 84), (204, 144, 22), (255, 246, 168),
+                     (92, 58, 12), flash=flash, spec=False, outline_w=1.4)
+        _pd.polygon(surf, (242, 132, 34), [(tx - 26, ty + 11), (tx - 33, ty + 13), (tx - 26, ty + 15)])
+        _pd.circle(surf, (36, 30, 20), (tx - 21.5, ty + 9.5), 1.1)
+
     # 5. 头部：原版大脑壳 + 凹眼窝 + 一大一小凸黄眼 + 歪斜下巴与黄牙
     hx, hy = x - 5 + hunch * 0.5, y - 28 + bob
     jaw_open = (2.5 + 2.5 * abs(math.sin(t * 12.0))) if eating else (2.0 if raged else 0.8)
@@ -1288,16 +1391,25 @@ def _zombie_body(surf, x, y, kind, t, eating, slow, flash, raged, pole, jump, sm
         _pd.circle(surf, (58, 48, 40), (hx - 8.0, hy - 1.0 + tilt_g), 5.6, 1.6)
         _pd.circle(surf, (58, 48, 40), (hx + 3.0, hy - 2.0), 4.6, 1.6)
         _pd.line(surf, (58, 48, 40), (hx - 2.4, hy - 1.5), (hx - 1.4, hy - 2.0), 1.6)
-    elif kind not in ("cone", "bucket", "pole"):
+    elif kind not in ("cone", "bucket", "pole", "snorkel"):
         for i, dx in enumerate((-3, 2, 7, 11)):
             _pd.lines(surf, (46, 42, 34), False,
                       [(hx + dx, hy - 14), (hx + dx - 1 + i, hy - 20), (hx + dx + 2, hy - 23)], 1.8)
 
-    # 6. 头饰：立体路障 / 镀锌铁桶 / 撑杆运动发带
+    # 6. 头饰：立体路障 / 镀锌铁桶 / 撑杆运动发带 / 潜水面镜呼吸管
     if kind == "cone":
         _draw_traffic_cone(surf, hx - 1, hy - 13, flash)
     elif kind == "bucket":
         _draw_metal_bucket(surf, hx - 1, hy - 13, flash)
+    elif kind == "snorkel":
+        # 潜水镜与黄色呼吸管
+        _pd.rect(surf, (28, 44, 54), (hx - 15, hy - 9, 29, 14), border_radius=5)
+        _pd.rect(surf, (132, 206, 236), (hx - 13, hy - 7, 25, 10), border_radius=4)
+        _pd.rect(surf, (28, 44, 54), (hx - 15, hy - 9, 29, 14), 2.2, border_radius=5)
+        _pd.lines(surf, (40, 50, 58), False, [(hx + 14, hy + 11), (hx + 20, hy + 6), (hx + 20, hy - 22)], 4.4)
+        _pd.lines(surf, (250, 202, 66), False, [(hx + 14, hy + 11), (hx + 20, hy + 6), (hx + 20, hy - 22)], 2.2)
+        _pd.circle(surf, (40, 50, 58), (hx + 20, hy - 23), 3.4)
+        _pd.circle(surf, (250, 202, 66), (hx + 20, hy - 23), 2.2)
     elif kind == "pole":
         # 飘逸棕长发与红白运动发带
         _pd.polygon(surf, (108, 66, 36),
@@ -1471,22 +1583,44 @@ def _zombie_head_body(surf, cx, cy, r):
     _pd.rect(surf, (238, 232, 186), (cx + r * 0.08, cy + r * 0.34, r * 0.18, r * 0.18))
 
 
-# ---------------- 割草机 / 能量豆 / 铁铲 ----------------
-def draw_mower(surf, x, y, running=False, t=0.0):
+def draw_water_icon(surf, cx, cy, r=10.0):
+    """泳池关卡石碑徽章：碧蓝水波与漂浮小睡莲。"""
+    _ssaa(surf, cx, cy, r * 1.7, r * 1.7, r * 1.7, r * 1.7, _water_icon_body, cx, cy, r,
+          bg=(64, 160, 208), cache_key=("watericon", round(r, 1)))
+
+
+def _water_icon_body(surf, cx, cy, r):
+    _shaded_oval(surf, cx, cy, r, r * 0.96, (84, 178, 226), (28, 104, 164), (172, 232, 250),
+                 (18, 58, 92), outline_w=1.8)
+    for oy in (-r * 0.34, r * 0.10, r * 0.52):
+        pts = [(cx + math.cos(-math.pi + k * math.pi / 8) * r * 0.72,
+                cy + oy + math.sin(-math.pi + k * math.pi / 8) * r * 0.14) for k in range(9)]
+        _pd.lines(surf, (224, 248, 255), False, pts, max(1.4, r * 0.11))
+    _shaded_oval(surf, cx - r * 0.14, cy + r * 0.20, r * 0.42, r * 0.18,
+                 (92, 186, 72), (42, 118, 44), (162, 232, 106), (20, 68, 30),
+                 spec=False, outline_w=1.2)
+    _pd.circle(surf, (255, 176, 208), (cx + r * 0.14, cy + r * 0.12), max(1.5, r * 0.12))
+
+
+# ---------------- 割草机 / 泳池清洁车 / 能量豆 / 铁铲 ----------------
+def draw_mower(surf, x, y, running=False, t=0.0, pool=False):
     tq = int((t % 6.283) * 20) if running else 0
-    _ssaa(surf, x, y, 38, 36, 36, 22, _mower_body, x, y, running, tq / 20.0,
-          bg=(176, 38, 32), cache_key=("mower", running, tq))
+    _ssaa(surf, x, y, 38, 36, 36, 22, _mower_body, x, y, running, tq / 20.0, pool,
+          bg=(176, 38, 32), cache_key=("mower", running, tq, pool))
 
 
-def _mower_body(surf, x, y, running, t):
-    _ground_shadow(surf, x, y + 13, 27, 6)
+def _mower_body(surf, x, y, running, t, pool=False):
+    if pool:
+        _draw_water_wake(surf, x, y + 12, 30, 8)
+    else:
+        _ground_shadow(surf, x, y + 13, 27, 6)
     vib = math.sin(t * 42) * 0.9 if running else 0.0
     by = y + vib
 
-    # 镀铬双推把与红色横握把
+    # 镀铬双推把与横握把（泳池清洁车为蓝白配色）
     _pd.lines(surf, (46, 50, 58), False, [(x - 14, by - 8), (x - 31, by - 29), (x - 24, by - 31)], 5.0)
     _pd.lines(surf, (198, 206, 218), False, [(x - 14, by - 8), (x - 31, by - 29), (x - 24, by - 31)], 2.4)
-    _pd.line(surf, (196, 40, 34), (x - 33, by - 28), (x - 23, by - 32), 4.2)
+    _pd.line(surf, (44, 142, 212) if pool else (196, 40, 34), (x - 33, by - 28), (x - 23, by - 32), 4.2)
 
     # 银色前保险杠与高速旋转刀盘
     spin = t * 26 if running else 0.4
@@ -1495,12 +1629,18 @@ def _mower_body(surf, x, y, running, t):
         _pd.line(surf, (214, 220, 228), (x + 17, by + 4),
                  (x + 17 + math.cos(a) * 11, by + 4 + math.sin(a) * 5.5), 3.0)
 
-    # 红色立体金属机壳底盘
+    # 立体金属机壳底盘
     chassis = [(x - 23, by + 7), (x + 22, by + 7), (x + 20, by - 7), (x - 19, by - 9)]
-    _pd.polygon(surf, (58, 14, 14), chassis)
-    _pd.polygon(surf, (196, 38, 32), chassis)
-    _pd.polygon(surf, (242, 92, 78), [(x - 18, by - 7), (x + 17, by - 6), (x + 15, by - 1), (x - 19, by - 1)])
-    _pd.polygon(surf, (58, 14, 14), chassis, 2.0)
+    main_c, dark_c, hi_c = ((42, 126, 198), (16, 50, 86), (112, 198, 246)) if pool else \
+        ((196, 38, 32), (58, 14, 14), (242, 92, 78))
+    _pd.polygon(surf, dark_c, chassis)
+    _pd.polygon(surf, main_c, chassis)
+    _pd.polygon(surf, hi_c, [(x - 18, by - 7), (x + 17, by - 6), (x + 15, by - 1), (x - 19, by - 1)])
+    _pd.polygon(surf, dark_c, chassis, 2.0)
+    if pool:
+        # 水面清洁车的白色浮筒护裙
+        _shaded_oval(surf, x, by + 13, 27, 6.5, (236, 244, 250), (150, 178, 198), (255, 255, 255),
+                     (36, 66, 92), spec=False, outline_w=1.6)
 
     # 顶部银黑发动机罩与黄色拉绳盖
     _shaded_oval(surf, x - 2, by - 12, 11.5, 6.5,
@@ -1613,9 +1753,9 @@ def plant_preview(kind: str, scale: float = 0.62) -> pygame.Surface:
     return plant_sprite(kind, scale)
 
 
-# ---------------- 原版前院草坪、庭院门廊、木栅栏与街道场景 ----------------
-def make_background() -> pygame.Surface:
-    """一次性精绘 1200x760 原版白天前院立体场景并缓存。"""
+# ---------------- 原版前院草坪 / 后院泳池、庭院门廊、木栅栏与街道场景 ----------------
+def make_background(pool: bool = False) -> pygame.Surface:
+    """一次性精绘 1200x760 原版白天前院（或后院泳池）立体场景并缓存。"""
     surf = pygame.Surface((C.SCREEN_W, C.SCREEN_H))
     rnd = random.Random(42)
 
@@ -1661,8 +1801,11 @@ def make_background() -> pygame.Surface:
     # 2. 右侧人行道水泥路缘石与柏油马路（x = 1104..1200）
     _draw_street(surf, rnd)
 
-    # 3. 中央 9x5 立体草皮卷草坪（x = 240..1104, y = 140..700）
-    _draw_lawn(surf, rnd)
+    # 3. 中央 9x5 立体草皮卷草坪或后院泳池（x = 240..1104, y = 140..700）
+    if pool:
+        _draw_pool(surf, rnd)
+    else:
+        _draw_lawn(surf, rnd)
 
     # 4. 左侧庭院木屋、红瓦屋檐、木门廊、花箱窗户与青石板小径（x = 0..240）
     _draw_house_and_patio(surf, rnd)
@@ -1682,6 +1825,46 @@ def make_background() -> pygame.Surface:
     return surf
 
 
+_LAWN_ROW_TONES = (
+    ((122, 198, 66), (108, 184, 56)),
+    ((110, 186, 56), (96, 172, 48)),
+    ((124, 200, 68), (110, 186, 58)),
+    ((108, 184, 54), (94, 170, 46)),
+    ((120, 196, 64), (106, 182, 54)),
+)
+
+_POOL_GRASS_TONES = (
+    ((116, 192, 66), (102, 178, 56)),
+    ((106, 182, 58), (92, 168, 50)),
+    ((112, 188, 62), (98, 174, 54)),
+)
+
+
+def _draw_grass_row(surf: pygame.Surface, rnd: random.Random, row: int, y0: int, tones) -> None:
+    for c in range(C.COLS):
+        x0 = C.BOARD_X + c * C.CELL_W
+        base = tones[(row + c) % 2]
+        top_c = _mix(base, (176, 236, 102), 0.14)
+        bot_c = _mix(base, (58, 122, 30), 0.14)
+        _vgrad(surf, (x0, y0, C.CELL_W, C.CELL_H), top_c, bot_c)
+
+        # 细腻草丝纹理与三叶草细节
+        for _ in range(11):
+            gx = rnd.randint(x0 + 5, x0 + C.CELL_W - 6)
+            gy = rnd.randint(y0 + 10, y0 + C.CELL_H - 5)
+            blade_c = _mix(base, (186, 242, 112) if rnd.random() < 0.55 else (56, 124, 28), 0.28)
+            for k in (-2, 0, 2):
+                pygame.draw.line(surf, blade_c, (gx + k, gy),
+                                 (gx + int(k * 1.6), gy - rnd.randint(4, 8)), 1)
+        if rnd.random() < 0.22:
+            cx_cl = rnd.randint(x0 + 14, x0 + C.CELL_W - 14)
+            cy_cl = rnd.randint(y0 + 16, y0 + C.CELL_H - 14)
+            cc = _mix(base, (64, 138, 34), 0.35)
+            for ca in (0, 2.1, 4.2):
+                pygame.draw.circle(surf, cc, (int(cx_cl + math.cos(ca) * 2.5),
+                                              int(cy_cl + math.sin(ca) * 2.5)), 2)
+
+
 def _draw_lawn(surf: pygame.Surface, rnd: random.Random):
     # 草坪泥土厚边与立体阴影槽
     outer = pygame.Rect(C.BOARD_X - 10, C.BOARD_Y - 8, C.BOARD_W + 20, C.BOARD_H + 18)
@@ -1690,38 +1873,9 @@ def _draw_lawn(surf: pygame.Surface, rnd: random.Random):
     pygame.draw.rect(surf, (64, 118, 38), outer.inflate(-6, -6), border_radius=7)
 
     # 原版交错修剪草皮卷：行向明暗条带 + 列向柔和棋盘层次
-    row_tones = (
-        ((122, 198, 66), (108, 184, 56)),
-        ((110, 186, 56), (96, 172, 48)),
-        ((124, 200, 68), (110, 186, 58)),
-        ((108, 184, 54), (94, 170, 46)),
-        ((120, 196, 64), (106, 182, 54)),
-    )
     for r in range(C.ROWS):
         y0 = C.BOARD_Y + r * C.CELL_H
-        for c in range(C.COLS):
-            x0 = C.BOARD_X + c * C.CELL_W
-            base = row_tones[r][(r + c) % 2]
-            top_c = _mix(base, (176, 236, 102), 0.14)
-            bot_c = _mix(base, (58, 122, 30), 0.14)
-            _vgrad(surf, (x0, y0, C.CELL_W, C.CELL_H), top_c, bot_c)
-
-            # 细腻草丝纹理与三叶草细节
-            for _ in range(11):
-                gx = rnd.randint(x0 + 5, x0 + C.CELL_W - 6)
-                gy = rnd.randint(y0 + 10, y0 + C.CELL_H - 5)
-                blade_c = _mix(base, (186, 242, 112) if rnd.random() < 0.55 else (56, 124, 28), 0.28)
-                for k in (-2, 0, 2):
-                    pygame.draw.line(surf, blade_c, (gx + k, gy),
-                                     (gx + int(k * 1.6), gy - rnd.randint(4, 8)), 1)
-            if rnd.random() < 0.22:
-                cx_cl = rnd.randint(x0 + 14, x0 + C.CELL_W - 14)
-                cy_cl = rnd.randint(y0 + 16, y0 + C.CELL_H - 14)
-                cc = _mix(base, (64, 138, 34), 0.35)
-                for ca in (0, 2.1, 4.2):
-                    pygame.draw.circle(surf, cc, (int(cx_cl + math.cos(ca) * 2.5),
-                                                  int(cy_cl + math.sin(ca) * 2.5)), 2)
-
+        _draw_grass_row(surf, rnd, r, y0, _LAWN_ROW_TONES[r])
         # 草皮卷之间的柔和压痕过渡
         if r > 0:
             pygame.draw.line(surf, (76, 142, 38), (C.BOARD_X, y0), (C.BOARD_RIGHT, y0), 1)
@@ -1731,6 +1885,126 @@ def _draw_lawn(surf: pygame.Surface, rnd: random.Random):
     shade = pygame.Surface((C.BOARD_W, 14), pygame.SRCALPHA)
     shade.fill((20, 52, 14, 42))
     surf.blit(shade, (C.BOARD_X, C.BOARD_Y))
+
+
+def _draw_pool(surf: pygame.Surface, rnd: random.Random):
+    """后院泳池：石砖池岸 + 三行草坪 + 中间两行碧蓝泳池与红白泳道浮标。"""
+    outer = pygame.Rect(C.BOARD_X - 10, C.BOARD_Y - 8, C.BOARD_W + 20, C.BOARD_H + 18)
+    pygame.draw.rect(surf, (44, 38, 30), outer.move(0, 5), border_radius=10)
+    pygame.draw.rect(surf, (126, 112, 90), outer, border_radius=9)
+    deck = outer.inflate(-6, -6)
+    _vgrad(surf, deck, (208, 198, 176), (176, 164, 140))
+
+    # 池岸错缝石砖
+    row_i = 0
+    for y in range(deck.top, deck.bottom, 24):
+        off = 0 if row_i % 2 == 0 else 30
+        for x in range(deck.left + off - 60, deck.right, 66):
+            tile = pygame.Rect(x, y, 62, 21).clip(deck)
+            if tile.w > 8 and tile.h > 6:
+                pygame.draw.rect(surf, (222, 212, 190), tile, border_radius=3)
+                pygame.draw.rect(surf, (160, 148, 126), tile, 1, border_radius=3)
+        row_i += 1
+
+    # 上下草坪（行 0、1、4），中间两行留给泳池
+    grass_rows = [r for r in range(C.ROWS) if r not in C.WATER_ROWS]
+    for i, r in enumerate(grass_rows):
+        y0 = C.BOARD_Y + r * C.CELL_H
+        _draw_grass_row(surf, rnd, r, y0, _POOL_GRASS_TONES[i % len(_POOL_GRASS_TONES)])
+        if r in (1, 4):
+            pygame.draw.line(surf, (78, 144, 40), (C.BOARD_X, y0), (C.BOARD_RIGHT, y0), 1)
+            pygame.draw.line(surf, (146, 216, 88), (C.BOARD_X, y0 + 1), (C.BOARD_RIGHT, y0 + 1), 1)
+
+    # 泳池石质池沿
+    water_top = C.BOARD_Y + C.WATER_ROWS[0] * C.CELL_H
+    water_h = len(C.WATER_ROWS) * C.CELL_H
+    band = pygame.Rect(C.BOARD_X, water_top, C.BOARD_W, water_h)
+    pygame.draw.rect(surf, (108, 98, 82), band.inflate(2, 2))
+    _vgrad(surf, band, (232, 224, 204), (198, 188, 166))
+    for x in range(band.left, band.right, C.CELL_W):
+        pygame.draw.line(surf, (162, 150, 128), (x, band.top), (x, band.bottom), 2)
+    for y in (band.top + 5, band.bottom - 5):
+        pygame.draw.line(surf, (246, 240, 222), (band.left + 2, y), (band.right - 2, y), 2)
+
+    # 内嵌泳池水面：按格子铺出明暗瓷砖渐变
+    pool = pygame.Rect(C.BOARD_X + 4, band.top + 10, C.BOARD_W - 8, band.bottom - band.top - 20)
+    _vgrad(surf, pool, (92, 190, 224), (28, 110, 162))
+    half_h = pool.height // len(C.WATER_ROWS)
+    tile_w = pool.width // C.COLS
+    for r_i in range(len(C.WATER_ROWS)):
+        y0 = pool.top + r_i * half_h
+        for c in range(C.COLS):
+            x0 = pool.left + c * tile_w
+            base_top = (112, 204, 234) if (r_i + c) % 2 == 0 else (98, 190, 224)
+            base_bot = (44, 144, 192) if (r_i + c) % 2 == 0 else (36, 132, 180)
+            _vgrad(surf, (x0, y0, tile_w, half_h), base_top, base_bot)
+            pygame.draw.line(surf, (64, 156, 200), (x0, y0 + 2), (x0, y0 + half_h - 2), 1)
+
+    # 水面波光与池底光斑
+    for i in range(8):
+        wy = pool.top + 14 + i * 24 + rnd.randint(-4, 4)
+        x = pool.left + rnd.randint(0, 40)
+        while x < pool.right - 30:
+            seg = rnd.randint(18, 44)
+            pts = [(x, wy), (x + seg * 0.35, wy - 4), (x + seg * 0.7, wy + 2), (x + seg, wy - 2)]
+            pygame.draw.lines(surf, (176, 230, 250), False, pts, 2)
+            x += seg + rnd.randint(18, 42)
+
+    # 红白相间的泳道浮标线
+    mid_y = pool.top + half_h
+    for i, x in enumerate(range(pool.left + 12, pool.right - 8, 24)):
+        pygame.draw.circle(surf, (20, 78, 118), (x, mid_y + 2), 5)
+        pygame.draw.circle(surf, (240, 86, 70) if i % 2 == 0 else (246, 242, 226), (x, mid_y), 4)
+        pygame.draw.circle(surf, (255, 255, 255) if i % 2 == 0 else (216, 96, 82), (x - 1, mid_y - 1), 1)
+
+    pygame.draw.rect(surf, (24, 92, 138), pool.inflate(4, 4), 3, border_radius=6)
+    pygame.draw.rect(surf, (232, 248, 255), pool, 2, border_radius=4)
+
+    # 栅栏投在第一行草坪顶部的柔和日照阴影
+    shade = pygame.Surface((C.BOARD_W, 14), pygame.SRCALPHA)
+    shade.fill((20, 52, 14, 42))
+    surf.blit(shade, (C.BOARD_X, C.BOARD_Y))
+
+
+_pool_water_overlay: pygame.Surface | None = None
+
+
+def draw_pool_water(surf: pygame.Surface, t: float) -> None:
+    """在泳池水面叠加随时间波动的流光与闪点（需在植物与僵尸之前绘制）。"""
+    global _pool_water_overlay
+    top = C.BOARD_Y + C.WATER_ROWS[0] * C.CELL_H + 10
+    height = len(C.WATER_ROWS) * C.CELL_H - 20
+    rect = pygame.Rect(C.BOARD_X + 4, top, C.BOARD_W - 8, height)
+    if _pool_water_overlay is None or _pool_water_overlay.get_size() != rect.size:
+        _pool_water_overlay = pygame.Surface(rect.size, pygame.SRCALPHA)
+    ov = _pool_water_overlay
+    ov.fill((0, 0, 0, 0))
+    w, h = rect.size
+    for i in range(6):
+        y = 16 + i * (h - 32) / 5 + math.sin(t * 1.3 + i * 1.7) * 3.0
+        speed = 26 + i * 6
+        start = (t * speed + i * 97) % (w + 160) - 80
+        for seg in range(3):
+            sx = start + seg * 34
+            if -30 <= sx <= w:
+                x0 = max(0, int(sx))
+                x1 = min(w, int(sx + 26))
+                if x1 - x0 >= 4:
+                    yy = int(max(2, min(h - 2, y + math.sin(t * 2.4 + seg + i) * 2)))
+                    pygame.draw.line(ov, (196, 240, 255, 74), (x0, yy), (x1, yy), 2)
+    for i in range(14):
+        px = (i * 113 + 37) % w
+        py = (i * 57 + 18) % h
+        pulse = 0.5 + 0.5 * math.sin(t * 2.6 + i * 1.9)
+        if pulse > 0.55:
+            alpha = int(110 * (pulse - 0.55) / 0.45)
+            pygame.draw.circle(ov, (236, 250, 255, alpha), (px, py), 2 if i % 3 else 3)
+    surf.blit(ov, rect.topleft)
+
+
+def make_pool_background() -> pygame.Surface:
+    """一次性精绘 1200x760 后院泳池关卡场景并缓存。"""
+    return make_background(pool=True)
 
 
 def _draw_street(surf: pygame.Surface, rnd: random.Random):

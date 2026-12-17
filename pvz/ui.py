@@ -26,11 +26,12 @@ SCORE_PANEL = pygame.Rect(1100, 58, 88, 54)
 # 原版右下角波次旗帜进度条
 PROGRESS_RECT = pygame.Rect(888, 724, 288, 22)
 
-# 主菜单三座石碑按钮
+# 主菜单四座石碑按钮（冒险 / 无尽 / 传送带 / 泳池）
 MODE_BUTTONS = {
-    "adventure": pygame.Rect(150, 330, 270, 216),
-    "endless": pygame.Rect(465, 316, 270, 230),
-    "conveyor": pygame.Rect(780, 330, 270, 216),
+    "adventure": pygame.Rect(126, 330, 222, 216),
+    "endless": pygame.Rect(368, 316, 222, 230),
+    "conveyor": pygame.Rect(610, 330, 222, 216),
+    "pool": pygame.Rect(852, 330, 222, 216),
 }
 
 # 暂停与结算弹窗按钮
@@ -46,7 +47,14 @@ _card_backdrop: pygame.Surface | None = None
 _menu_backdrop: pygame.Surface | None = None
 
 
-def seed_rect(index: int) -> pygame.Rect:
+COMPACT_SEED_W = 68
+COMPACT_SEED_GAP = 4
+
+
+def seed_rect(index: int, count: int = 10) -> pygame.Rect:
+    if count > 10:
+        return pygame.Rect(SEED_X0 + index * (COMPACT_SEED_W + COMPACT_SEED_GAP),
+                           SEED_Y, COMPACT_SEED_W, SEED_H)
     return pygame.Rect(SEED_X0 + index * (SEED_W + SEED_GAP), SEED_Y, SEED_W, SEED_H)
 
 
@@ -135,20 +143,21 @@ def draw_hud(surf, game):
         assets.draw_text(surf, str(game.sun), pill.center, 19, (54, 34, 14), bold=True)
 
     # 卡包凹槽区
+    cards = game.cards()
+    layout_count = 10 if game.mode == "conveyor" else len(cards)
     slot_well = pygame.Rect(SEED_X0 - 4, SEED_Y - 3,
                             10 * SEED_W + 9 * SEED_GAP + 8, SEED_H + 6)
     if game.mode == "conveyor":
         _draw_belt_strip(surf, slot_well, game)
     else:
         _draw_recessed_well(surf, slot_well, radius=8, fill=(44, 26, 14))
-        for i in range(10):
-            sr = seed_rect(i)
+        for i in range(layout_count):
+            sr = seed_rect(i, layout_count)
             pygame.draw.rect(surf, (34, 20, 10), sr, border_radius=6)
 
-    cards = game.cards()
     for i, key in enumerate(cards):
         spec = C.PLANTS[key]
-        rect = seed_rect(i)
+        rect = seed_rect(i, layout_count)
         if game.mode == "conveyor":
             cd, ratio, affordable = 0.0, 0.0, True
             selected = game.selected == key and game.selected_slot == i
@@ -245,7 +254,7 @@ def _draw_seed_card(surf, rect, spec, index, game, selected, hovered, cd_ratio, 
     surf.blit(icon, icon.get_rect(center=(art_box.centerx, art_box.centery + 2)))
 
     # 左上角快捷键角标
-    key_label = "0" if index == 9 else str(index + 1)
+    key_label = "0" if index == 9 else ("-" if index == 10 else str(index + 1))
     assets.draw_text(surf, key_label, (art_box.x + 3, art_box.y + 1), 11, (48, 72, 38),
                      anchor="topleft", bold=True)
 
@@ -258,9 +267,11 @@ def _draw_seed_card(surf, rect, spec, index, game, selected, hovered, cd_ratio, 
         assets.draw_text(surf, short, plate.center, 12, (48, 34, 16), bold=True)
     else:
         cost_color = (42, 28, 12) if affordable else (138, 36, 28)
-        assets.draw_text(surf, str(spec.cost), (plate.x + 7, plate.centery), 15,
-                         cost_color, anchor="midleft", bold=True)
-        assets.draw_sun_icon(surf, plate.right - 11, plate.centery, 0.2, 6.2)
+        compact = r.w < SEED_W
+        assets.draw_text(surf, str(spec.cost), (plate.x + (5 if compact else 7), plate.centery),
+                         13 if compact else 15, cost_color, anchor="midleft", bold=True)
+        assets.draw_sun_icon(surf, plate.right - (9 if compact else 11), plate.centery, 0.2,
+                             5.4 if compact else 6.2)
 
     # 装填冷却卷帘与暗化遮罩
     if not affordable and cd_ratio <= 0:
@@ -353,8 +364,9 @@ def _draw_progress(surf, game):
 
 
 def hovered_key(game) -> str | None:
-    for i, key in enumerate(game.cards()):
-        if seed_rect(i).collidepoint(game.mouse_pos):
+    cards = game.cards()
+    for i, key in enumerate(cards):
+        if seed_rect(i, len(cards)).collidepoint(game.mouse_pos):
             return key
     if SHOVEL_RECT.collidepoint(game.mouse_pos):
         return "shovel"
@@ -409,6 +421,7 @@ _MODE_DESC = {
     "adventure": "mode_adventure_desc",
     "endless": "mode_endless_desc",
     "conveyor": "mode_conveyor_desc",
+    "pool": "mode_pool_desc",
 }
 
 
@@ -530,8 +543,10 @@ def _draw_tombstone_button(surf, rect: pygame.Rect, mode: str, index: int, hover
         assets.draw_sun_icon(surf, cx, med_y, game.menu_time, 14)
     elif mode == "endless":
         assets.draw_zombie_head(surf, cx, med_y, 14)
-    else:
+    elif mode == "conveyor":
         _draw_belt_logo(surf, cx, med_y, game.menu_time)
+    else:
+        assets.draw_water_icon(surf, cx, med_y, 14)
 
     # 碑面深色内凹铭文石槽
     tablet = pygame.Rect(r.x + 22, r.top + 86, r.w - 44, 96)
@@ -539,21 +554,23 @@ def _draw_tombstone_button(surf, rect: pygame.Rect, mode: str, index: int, hover
     pygame.draw.rect(surf, (176, 186, 200) if hovered else (86, 94, 106), tablet, 2, border_radius=10)
 
     title_c = (255, 232, 118) if hovered else (244, 246, 250)
-    t_size = 26 if assets.LANG == "zh" else 20
+    t_size = 22 if assets.LANG == "zh" else 15
     assets.draw_text(surf, f"{index + 1}. {assets.tr('mode_' + mode)}",
-                     (cx, tablet.y + 30), t_size, title_c, bold=True,
+                     (cx, tablet.y + 26), t_size, title_c, bold=True,
                      outline=(2, (28, 32, 38)))
-    assets.draw_text(surf, assets.tr(_MODE_DESC[mode]),
-                     (cx, tablet.y + 66), 13, (206, 218, 228))
+    desc_lines = assets.tr(_MODE_DESC[mode]).split("\n")
+    d_size = 11 if assets.LANG == "zh" else 10
+    for li, line in enumerate(desc_lines[:2]):
+        assets.draw_text(surf, line, (cx, tablet.y + 54 + li * 20), d_size, (206, 218, 228))
 
     if mode == "endless":
         best = game.save.get("endless_wave", 0)
         if best:
-            badge = pygame.Rect(r.x + 28, r.bottom - 36, r.w - 56, 22)
+            badge = pygame.Rect(r.x + 16, r.bottom - 36, r.w - 32, 22)
             pygame.draw.rect(surf, (46, 58, 36), badge, border_radius=6)
             pygame.draw.rect(surf, (148, 198, 92), badge, 1, border_radius=6)
             assets.draw_text(surf, assets.tr("best", wave=best, score=game.save.get("endless_score", 0)),
-                             badge.center, 12, C.GOLD, bold=True)
+                             badge.center, 10, C.GOLD, bold=True)
 
     # 石碑底部掩映草丛簇
     for gx_off in range(-r.w // 2 + 16, r.w // 2 - 12, 22):

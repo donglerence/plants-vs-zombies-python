@@ -12,7 +12,7 @@ REST_TIME = 8.0         # 两波之间的间隔
 SPAWN_INTERVAL = 2.4    # 普通波次里僵尸的出没间隔
 FLAG_SPAWN_INTERVAL = 1.1  # 大波僵尸的出没间隔
 
-MODES = ("adventure", "endless", "conveyor")
+MODES = ("adventure", "endless", "conveyor", "pool")
 
 # 冒险模式：12 波，第 5、9、11、12 波是带旗帜的大波
 ADVENTURE_WAVES = [
@@ -32,6 +32,21 @@ ADVENTURE_WAVES = [
      + ["normal"] * 6 + ["flag"], "flag": True},
 ]
 WAVES = ADVENTURE_WAVES
+
+# 泳池关卡：10 波后院泳池攻防，潜水僵尸会从水面下潜行接近
+POOL_WAVES = [
+    {"zombies": ["normal"] * 2},
+    {"zombies": ["normal"] * 2 + ["snorkel"] * 2},
+    {"zombies": ["cone"] * 2 + ["normal"] * 2 + ["snorkel"] * 2},
+    {"zombies": ["pole"] * 2 + ["bucket"] * 2 + ["snorkel"] * 2},
+    {"zombies": ["normal"] * 4 + ["cone"] * 2 + ["snorkel"] * 3 + ["flag"], "flag": True},
+    {"zombies": ["paper"] * 2 + ["bucket"] * 3 + ["snorkel"] * 3},
+    {"zombies": ["pole"] * 3 + ["paper"] * 2 + ["cone"] * 3 + ["snorkel"] * 3},
+    {"zombies": ["bucket"] * 3 + ["paper"] * 2 + ["snorkel"] * 3 + ["giant"] + ["flag"], "flag": True},
+    {"zombies": ["giant"] + ["bucket"] * 3 + ["pole"] * 3 + ["snorkel"] * 4 + ["cone"] * 3},
+    {"zombies": ["giant"] * 2 + ["bucket"] * 4 + ["paper"] * 3 + ["snorkel"] * 5 + ["pole"] * 3
+     + ["normal"] * 5 + ["flag"], "flag": True},
+]
 
 # 传送带模式：没有阳光，波次略短一些，但僵尸更密
 CONVEYOR_WAVES = [
@@ -79,8 +94,14 @@ class WaveManager:
     def __init__(self, mode: str = "adventure"):
         self.mode = mode
         self.endless = mode == "endless"
-        self.table = CONVEYOR_WAVES if mode == "conveyor" else ADVENTURE_WAVES
+        if mode == "conveyor":
+            self.table = CONVEYOR_WAVES
+        elif mode == "pool":
+            self.table = POOL_WAVES
+        else:
+            self.table = ADVENTURE_WAVES
         self.index = -1                 # -1 表示还在准备阶段
+        self.snorkel_announced = False
         self.timer = CONVEYOR_PREP_TIME if mode == "conveyor" else PREP_TIME
         self.queue: list[str] = []
         self.spawn_timer = 0.0
@@ -181,5 +202,9 @@ class WaveManager:
         elif "giant" in self.queue:
             game.announce(assets.tr("gargantuar"), (255, 150, 110))
             game.audio.play("wave", 0.85)
+        elif "snorkel" in self.queue and not self.snorkel_announced:
+            self.snorkel_announced = True
+            game.announce(assets.tr("snorkel_wave"), (140, 218, 255))
+            game.audio.play("wave", 0.6)
         else:
             game.audio.play("wave", 0.2)

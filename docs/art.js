@@ -14,6 +14,7 @@
   const BOARD_H = ROWS * CELL_H;
   const BOARD_RIGHT = BOARD_X + BOARD_W;
   const BOARD_BOTTOM = BOARD_Y + BOARD_H;
+  const WATER_ROWS = [2, 3];
 
   function laneCenter(row) {
     return BOARD_Y + row * CELL_H + CELL_H * 0.5;
@@ -364,12 +365,20 @@
     ctx.restore();
   }
 
-  function drawMower(ctx, x, y, running = false, t = 0) {
-    groundShadow(ctx, x, y + 13, 27, 6);
+  function drawWaterWake(ctx, cx, cy, rx = 30, ry = 7) {
+    ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = "rgb(32,108,146)"; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx, cy + 1.5, rx - 2, ry - 1.5, 0, 0, Math.PI * 2); ctx.fillStyle = "rgb(128,202,234)"; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx, cy - 0.5, rx * 0.72, ry * 0.35, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgb(228,246,255)"; ctx.lineWidth = 1; ctx.stroke();
+  }
+
+  function drawMower(ctx, x, y, running = false, t = 0, pool = false) {
+    if (pool) drawWaterWake(ctx, x, y + 12, 30, 8);
+    else groundShadow(ctx, x, y + 13, 27, 6);
     const by = y + (running ? Math.sin(t * 42) * 0.9 : 0);
     drawPolyline(ctx, [[x - 14, by - 8], [x - 31, by - 29], [x - 24, by - 31]], "rgb(46,50,58)", 5);
     drawPolyline(ctx, [[x - 14, by - 8], [x - 31, by - 29], [x - 24, by - 31]], "rgb(198,206,218)", 2.4);
-    drawLine(ctx, x - 33, by - 28, x - 23, by - 32, "rgb(196,40,34)", 4.2);
+    drawLine(ctx, x - 33, by - 28, x - 23, by - 32, pool ? "rgb(44,142,212)" : "rgb(196,40,34)", 4.2);
 
     const spin = running ? t * 26 : 0.4;
     for (let i = 0; i < 3; i++) {
@@ -377,15 +386,36 @@
       drawLine(ctx, x + 17, by + 4, x + 17 + Math.cos(a) * 11, by + 4 + Math.sin(a) * 5.5, "rgb(214,220,228)", 3);
     }
     const chassis = [[x - 23, by + 7], [x + 22, by + 7], [x + 20, by - 7], [x - 19, by - 9]];
-    drawPoly(ctx, chassis, "rgb(196,38,32)");
-    drawPoly(ctx, [[x - 18, by - 7], [x + 17, by - 6], [x + 15, by - 1], [x - 19, by - 1]], "rgb(242,92,78)");
-    drawPoly(ctx, chassis, null, "rgb(58,14,14)", 2);
+    const mainC = pool ? "rgb(42,126,198)" : "rgb(196,38,32)";
+    const hiC = pool ? "rgb(112,198,246)" : "rgb(242,92,78)";
+    const outC = pool ? "rgb(16,50,86)" : "rgb(58,14,14)";
+    drawPoly(ctx, chassis, mainC);
+    drawPoly(ctx, [[x - 18, by - 7], [x + 17, by - 6], [x + 15, by - 1], [x - 19, by - 1]], hiC);
+    drawPoly(ctx, chassis, null, outC, 2);
+    if (pool) {
+      shadedOval(ctx, x, by + 13, 27, 6.5, [236, 244, 250], [150, 178, 198], [255, 255, 255], [36, 66, 92], 0, 0, false, 1.6);
+    }
     shadedOval(ctx, x - 2, by - 12, 11.5, 6.5, [92, 98, 108], [48, 52, 60], [176, 184, 196], [28, 30, 36], 0, 0, false, 1.6);
     shadedOval(ctx, x - 2, by - 15, 6.5, 3.6, [236, 186, 46], [168, 118, 18], [255, 232, 132], [68, 44, 10], 0, 0, false, 1.3);
     for (const [wx, wr] of [[x - 14, 8.2], [x + 13, 7.2]]) {
       shadedOval(ctx, wx, y + 8, wr, wr, [56, 58, 66], [28, 30, 36], [108, 112, 124], [18, 20, 24], 0, 0, false, 1.5);
       shadedOval(ctx, wx, y + 8, wr * 0.48, wr * 0.48, [242, 196, 54], [172, 122, 18], [255, 238, 142], [64, 42, 10], 0, 0, false, 1.1);
     }
+  }
+
+  function drawWaterIcon(ctx, cx, cy, r = 10) {
+    shadedOval(ctx, cx, cy, r, r * 0.96, [84, 178, 226], [28, 104, 164], [172, 232, 250], [18, 58, 92], 0, 0, true, 1.8);
+    for (const oy of [-r * 0.34, r * 0.10, r * 0.52]) {
+      const pts = [];
+      for (let k = 0; k <= 8; k++) {
+        const a = -Math.PI + (k * Math.PI) / 8;
+        pts.push([cx + Math.cos(a) * r * 0.72, cy + oy + Math.sin(a) * r * 0.14]);
+      }
+      drawPolyline(ctx, pts, "rgb(224,248,255)", Math.max(1.4, r * 0.11));
+    }
+    shadedOval(ctx, cx - r * 0.14, cy + r * 0.20, r * 0.42, r * 0.18, [92, 186, 72], [42, 118, 44], [162, 232, 106], [20, 68, 30], 0, 0, false, 1.2);
+    ctx.beginPath(); ctx.arc(cx + r * 0.14, cy + r * 0.12, Math.max(1.5, r * 0.12), 0, Math.PI * 2);
+    ctx.fillStyle = "rgb(255,176,208)"; ctx.fill();
   }
 
   function drawZombieHead(ctx, cx, cy, r = 10) {
@@ -765,8 +795,35 @@
     }
   }
 
+  function drawLilyPad(ctx, cx, cy, t, flash) {
+    const bob = Math.sin(t * 1.9) * 1.4;
+    const px = cx, py = cy + 24 + bob;
+    const rx = 38, ry = 21;
+    for (let i = 0; i < 2; i++) {
+      const k = (t * 0.4 + i * 0.5) % 1;
+      const rw = rx + 3 + k * 8, rh = ry + 2 + k * 4;
+      ctx.beginPath(); ctx.ellipse(px, py + 1, rw, rh, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgb(196,236,252)"; ctx.lineWidth = 1 + i; ctx.stroke();
+    }
+    shadedOval(ctx, px, py, rx, ry, [88, 178, 66], [42, 118, 40], [160, 228, 102], [20, 68, 28], 0, flash, false, 2.2);
+    drawPoly(ctx, [[px - 4, py + 2], [px + 37, py - 8], [px + 36, py + 4]], "rgb(34,98,52)");
+    drawPolyline(ctx, [[px - 4, py + 2], [px + 37, py - 8]], "rgb(22,70,30)", 1.8);
+    drawPolyline(ctx, [[px - 4, py + 2], [px + 36, py + 4]], "rgb(22,70,30)", 1.8);
+    for (const ang of [-1.95, -1.25, -0.62, 0.1, 0.72, 1.4, 2.1, 2.75]) {
+      drawLine(ctx, px - 3, py + 1, px - 3 + Math.cos(ang) * (rx - 8), py + Math.sin(ang) * (ry - 4), "rgb(176,236,124)", 1.4);
+    }
+    ctx.beginPath(); ctx.arc(px - 3, py + 1, 2.6, 0, Math.PI * 2); ctx.fillStyle = "rgb(206,242,150)"; ctx.fill();
+    drawPolyline(ctx, [[px - 24, py - 8], [px - 16, py - 13], [px - 6, py - 15]], "rgb(214,246,176)", 2.2);
+    const fx = px - 2, fy = py - ry - 3;
+    shadedOval(ctx, fx, fy + 4, 9, 4.5, [246, 150, 186], [190, 86, 128], [255, 214, 232], [120, 42, 78], 0, flash, false, 1.4);
+    for (const [ox, ang] of [[-7, -0.55], [0, 0], [7, 0.55]]) {
+      shadedOval(ctx, fx + ox, fy - 3 - (ox === 0 ? 1 : 0), 4.6, 7.5, [252, 168, 200], [206, 98, 140], [255, 232, 242], [132, 50, 86], ang, flash, false, 1.2);
+    }
+    ctx.beginPath(); ctx.arc(fx, fy + 1, 2.6, 0, Math.PI * 2); ctx.fillStyle = "rgb(255,226,128)"; ctx.fill();
+  }
+
   function drawPlant(ctx, kind, cx, cy, t = 0, hpRatio = 1, flash = 0, shadow = true, aux = 0) {
-    if (shadow) {
+    if (shadow && kind !== "lilypad") {
       const rx = (kind === "wallnut" || kind === "cherrybomb" || kind === "threepeater") ? 31 : 27;
       groundShadow(ctx, cx, cy + 43, rx, 8.5);
     }
@@ -781,6 +838,7 @@
       case "mine": drawPotatoMine(ctx, cx, cy, t, flash, aux); break;
       case "chomper": drawChomper(ctx, cx, cy, t, flash, aux); break;
       case "jalapeno": drawJalapeno(ctx, cx, cy, t, flash); break;
+      case "lilypad": drawLilyPad(ctx, cx, cy, t, flash); break;
     }
   }
 
@@ -791,6 +849,10 @@
     if (kind === "pole") {
       coat = [196, 48, 44]; coatD = [134, 26, 26]; coatL = [238, 96, 86];
       pants = [182, 44, 42]; pantsD = [124, 24, 24]; pantsL = [222, 86, 80];
+    } else if (kind === "snorkel") {
+      skin = [124, 178, 162]; skinD = [76, 126, 116]; skinL = [176, 226, 208]; skinO = [28, 56, 52];
+      coat = [52, 124, 158]; coatD = [30, 82, 112]; coatL = [96, 172, 206];
+      pants = [42, 92, 126]; pantsD = [24, 58, 86]; pantsL = [82, 138, 174];
     } else if (kind === "paper") {
       coat = [122, 68, 82]; coatD = [78, 38, 50]; coatL = [164, 106, 120];
       pants = [88, 96, 108]; pantsD = [54, 60, 72]; pantsL = [126, 134, 148];
@@ -835,8 +897,33 @@
     shadedOval(ctx, hx, hy, 4.8 * scale, 4.2 * scale, pal.skin, pal.skinD, pal.skinL, pal.skinO, 0, 0, false, 1.4);
   }
 
+  function drawSubmergedSnorkel(ctx, x, y, t) {
+    const wy = y + 24;
+    for (let i = 0; i < 2; i++) {
+      const k = (t * 0.55 + i * 0.5) % 1;
+      ctx.beginPath(); ctx.ellipse(x, wy + 2, 22 + k * 22, 5 + k * 4, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgb(214,242,255)"; ctx.lineWidth = 1; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.ellipse(x, wy - 3, 16, 4, 0, 0, Math.PI * 2); ctx.fillStyle = "rgb(32,104,138)"; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x, wy - 2, 13, 3.5, 0, 0, Math.PI * 2); ctx.fillStyle = "rgb(108,188,222)"; ctx.fill();
+    const sway = Math.sin(t * 3.0) * 2.4;
+    const top = [x + 6 + sway, wy - 27], mid = [x + 2 + sway * 0.5, wy - 12];
+    drawPolyline(ctx, [[x - 2, wy + 2], mid, top], "rgb(32,42,48)", 5);
+    drawPolyline(ctx, [[x - 2, wy + 2], mid, top], "rgb(250,202,66)", 2.6);
+    ctx.beginPath(); ctx.arc(top[0], top[1], 4.2, 0, Math.PI * 2); ctx.fillStyle = "rgb(32,42,48)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(top[0], top[1], 2.8, 0, Math.PI * 2); ctx.fillStyle = "rgb(250,202,66)"; ctx.fill();
+    for (let i = 0; i < 3; i++) {
+      const k = (t * 0.8 + i * 0.34) % 1;
+      const bx = x - 10 + i * 9 + Math.sin(t * 4.0 + i * 1.7) * 3, by = wy - 6 - k * 20;
+      ctx.beginPath(); ctx.arc(bx, by, 1.4 + k * 2.2, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgb(220,246,255)"; ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+
   function drawZombie(ctx, x, y, kind, t = 0, eating = false, slow = false, flash = 0, hpRatio = 1,
-                      raged = false, pole = true, jump = 0, smash = 0, showHp = true) {
+                      raged = false, pole = true, jump = 0, smash = 0, showHp = true,
+                      ducky = false, submerged = false) {
+    if (submerged) { drawSubmergedSnorkel(ctx, x, y, t); return; }
     const size = kind === "giant" ? 1.52 : 1.0;
     const feet = y + 40;
     ctx.save();
@@ -846,7 +933,8 @@
 
     const pal = zombiePalette(kind, slow, raged, flash);
     const air = jump < 0 ? Math.min(1, -jump / 46) : 0;
-    groundShadow(ctx, x - 2, feet + 1, Math.max(12, 26 - air * 9), Math.max(4, 7.5 - air * 2.5));
+    if (ducky) drawWaterWake(ctx, x - 2, feet + 1, 30, 7);
+    else groundShadow(ctx, x - 2, feet + 1, Math.max(12, 26 - air * 9), Math.max(4, 7.5 - air * 2.5));
 
     const zy = y + jump;
     const running = kind === "pole" && pole && !eating;
@@ -904,6 +992,14 @@
       }
     }
 
+    if (ducky) {
+      // 原版泳池鸭子救生圈：明黄充气圆环 + 小黄鸭头
+      shadedOval(ctx, tx, ty + 16, 20, 7.5, [250, 204, 62], [190, 132, 20], [255, 238, 140], [92, 58, 12], 0, flash, false, 1.8);
+      shadedOval(ctx, tx - 20, ty + 11, 6.2, 5.6, [255, 220, 84], [204, 144, 22], [255, 246, 168], [92, 58, 12], 0, flash, false, 1.4);
+      drawPoly(ctx, [[tx - 26, ty + 11], [tx - 33, ty + 13], [tx - 26, ty + 15]], "rgb(242,132,34)");
+      ctx.beginPath(); ctx.arc(tx - 21.5, ty + 9.5, 1.1, 0, Math.PI * 2); ctx.fillStyle = "rgb(36,30,20)"; ctx.fill();
+    }
+
     // 头部
     const hx = x - 5 + hunch * 0.5, hy = zy - 28 + bob;
     const jawOpen = eating ? (2.5 + 2.5 * Math.abs(Math.sin(t * 12))) : (raged ? 2.0 : 0.8);
@@ -936,7 +1032,7 @@
       ctx.strokeStyle = "rgb(58,48,40)"; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.arc(hx - 8, hy - 1 + (raged ? 2.5 : 0), 5.6, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); ctx.arc(hx + 3, hy - 2, 4.6, 0, Math.PI * 2); ctx.stroke();
-    } else if (kind !== "cone" && kind !== "bucket" && kind !== "pole") {
+    } else if (kind !== "cone" && kind !== "bucket" && kind !== "pole" && kind !== "snorkel") {
       for (let i = 0; i < 4; i++) {
         const dx = -3 + i * 4.5;
         drawPolyline(ctx, [[hx + dx, hy - 14], [hx + dx - 1 + i, hy - 20], [hx + dx + 2, hy - 23]], "rgb(46,42,34)", 1.7);
@@ -972,6 +1068,15 @@
       fillRR(ctx, hx - 15.5, hy - 13, 31, 5.5, 2, "#fff", "rgb(46,36,32)", 1.4);
       ctx.fillStyle = "rgb(214,48,42)";
       ctx.fillRect(hx - 14.5, hy - 11.2, 29, 2.2);
+    } else if (kind === "snorkel") {
+      // 潜水镜与黄色呼吸管
+      fillRR(ctx, hx - 15, hy - 9, 29, 14, 5, "rgb(28,44,54)", "rgb(28,44,54)", 2.2);
+      fillRR(ctx, hx - 13, hy - 7, 25, 10, 4, "rgb(132,206,236)");
+      fillRR(ctx, hx - 15, hy - 9, 29, 14, 5, null, "rgb(28,44,54)", 2.2);
+      drawPolyline(ctx, [[hx + 14, hy + 11], [hx + 20, hy + 6], [hx + 20, hy - 22]], "rgb(40,50,58)", 4.4);
+      drawPolyline(ctx, [[hx + 14, hy + 11], [hx + 20, hy + 6], [hx + 20, hy - 22]], "rgb(250,202,66)", 2.2);
+      ctx.beginPath(); ctx.arc(hx + 20, hy - 23, 3.4, 0, Math.PI * 2); ctx.fillStyle = "rgb(40,50,58)"; ctx.fill();
+      ctx.beginPath(); ctx.arc(hx + 20, hy - 23, 2.2, 0, Math.PI * 2); ctx.fillStyle = "rgb(250,202,66)"; ctx.fill();
     }
 
     // 前手臂与道具
@@ -1042,7 +1147,7 @@
     };
   }
 
-  function makeBackground() {
+  function makeBackground(pool = false) {
     const c = document.createElement("canvas");
     c.width = SCREEN_W;
     c.height = SCREEN_H;
@@ -1097,7 +1202,8 @@
       fillRR(ctx, SCREEN_W - 12, y, 5, 42, 2, "rgb(218,184,72)");
     }
 
-    // 3. 中央 9x5 交错修剪草坪
+    // 3. 中央 9x5 交错修剪草坪（泳池关卡改为石砖池岸与两行泳池水面）
+    if (!pool) {
     fillRR(ctx, BOARD_X - 10, BOARD_Y - 4, BOARD_W + 20, BOARD_H + 18, 10, "rgb(42,74,26)");
     fillRR(ctx, BOARD_X - 10, BOARD_Y - 8, BOARD_W + 20, BOARD_H + 18, 9, "rgb(106,74,42)");
     fillRR(ctx, BOARD_X - 7, BOARD_Y - 5, BOARD_W + 14, BOARD_H + 12, 7, "rgb(64,118,38)");
@@ -1128,6 +1234,9 @@
     }
     ctx.fillStyle = "rgba(20,52,14,0.16)";
     ctx.fillRect(BOARD_X, BOARD_Y, BOARD_W, 14);
+    } else {
+      drawPoolBoard(ctx, rnd);
+    }
 
     // 4. 左侧红瓦房屋、百叶花箱窗户、木门与青石板小径
     const top = BOARD_Y - 16, bot = BOARD_BOTTOM + 10;
@@ -1208,6 +1317,126 @@
     return c;
   }
 
+  function drawPoolBoard(ctx, rnd) {
+    const outerX = BOARD_X - 10, outerY = BOARD_Y - 8, outerW = BOARD_W + 20, outerH = BOARD_H + 18;
+    fillRR(ctx, outerX, outerY + 5, outerW, outerH, 10, "rgb(44,38,30)");
+    fillRR(ctx, outerX, outerY, outerW, outerH, 9, "rgb(126,112,90)");
+    const deck = { x: outerX + 3, y: outerY + 3, w: outerW - 6, h: outerH - 6 };
+    vgrad(ctx, deck.x, deck.y, deck.w, deck.h, "rgb(208,198,176)", "rgb(176,164,140)");
+    let rowI = 0;
+    for (let y = deck.y; y < deck.y + deck.h; y += 24) {
+      const off = rowI % 2 === 0 ? 0 : 30;
+      for (let x = deck.x + off - 60; x < deck.x + deck.w; x += 66) {
+        const tx = Math.max(x, deck.x), ty = y;
+        const tw = Math.min(x + 62, deck.x + deck.w) - tx;
+        const th = Math.min(21, deck.y + deck.h - ty);
+        if (tw > 8 && th > 6) fillRR(ctx, tx, ty, tw, th, 3, "rgb(222,212,190)", "rgb(160,148,126)", 1);
+      }
+      rowI++;
+    }
+    const grassTones = [
+      [[116, 192, 66], [102, 178, 56]],
+      [[106, 182, 58], [92, 168, 50]],
+      [[112, 188, 62], [98, 174, 54]],
+    ];
+    [0, 1, 4].forEach((r, gi) => {
+      const y0 = BOARD_Y + r * CELL_H;
+      for (let c = 0; c < COLS; c++) {
+        const x0 = BOARD_X + c * CELL_W;
+        const base = grassTones[gi % grassTones.length][(r + c) % 2];
+        vgrad(ctx, x0, y0, CELL_W, CELL_H, rgb(mix(base, [176, 236, 102], 0.14)), rgb(mix(base, [58, 122, 30], 0.14)));
+        for (let i = 0; i < 10; i++) {
+          const gx = x0 + 6 + rnd() * (CELL_W - 12);
+          const gy = y0 + 12 + rnd() * (CELL_H - 18);
+          const bc = rgb(mix(base, rnd() < 0.55 ? [186, 242, 112] : [56, 124, 28], 0.28));
+          for (const k of [-2, 0, 2]) drawLine(ctx, gx + k, gy, gx + k * 1.6, gy - 4 - rnd() * 4, bc, 1);
+        }
+      }
+      if (r === 1 || r === 4) {
+        drawLine(ctx, BOARD_X, y0, BOARD_RIGHT, y0, "rgb(78,144,40)", 1);
+        drawLine(ctx, BOARD_X, y0 + 1, BOARD_RIGHT, y0 + 1, "rgb(146,216,88)", 1);
+      }
+    });
+
+    const yWater = BOARD_Y + WATER_ROWS[0] * CELL_H;
+    const bandH = WATER_ROWS.length * CELL_H;
+    fillRR(ctx, BOARD_X - 1, yWater - 1, BOARD_W + 2, bandH + 2, 0, "rgb(108,98,82)");
+    vgrad(ctx, BOARD_X, yWater, BOARD_W, bandH, "rgb(232,224,204)", "rgb(198,188,166)");
+    for (let x = BOARD_X; x < BOARD_RIGHT; x += CELL_W) drawLine(ctx, x, yWater, x, yWater + bandH, "rgb(162,150,128)", 2);
+    for (const yy of [yWater + 5, yWater + bandH - 5]) drawLine(ctx, BOARD_X + 2, yy, BOARD_RIGHT - 2, yy, "rgb(246,240,222)", 2);
+
+    const poolX = BOARD_X + 4, poolY = yWater + 10, poolW = BOARD_W - 8, poolH = bandH - 20;
+    vgrad(ctx, poolX, poolY, poolW, poolH, "rgb(92,190,224)", "rgb(28,110,162)");
+    const halfH = Math.floor(poolH / WATER_ROWS.length), tileW = Math.floor(poolW / COLS);
+    for (let ri = 0; ri < WATER_ROWS.length; ri++) {
+      const y0 = poolY + ri * halfH;
+      for (let c = 0; c < COLS; c++) {
+        const x0 = poolX + c * tileW;
+        const even = (ri + c) % 2 === 0;
+        vgrad(ctx, x0, y0, tileW, halfH,
+          even ? "rgb(112,204,234)" : "rgb(98,190,224)", even ? "rgb(44,144,192)" : "rgb(36,132,180)");
+        drawLine(ctx, x0, y0 + 2, x0, y0 + halfH - 2, "rgb(64,156,200)", 1);
+      }
+    }
+    ctx.save();
+    ctx.beginPath(); ctx.rect(poolX, poolY, poolW, poolH); ctx.clip();
+    for (let i = 0; i < 8; i++) {
+      let x = poolX + rnd() * 40;
+      const wy = poolY + 14 + i * 24 + (rnd() * 8 - 4);
+      while (x < poolX + poolW - 30) {
+        const seg = 18 + rnd() * 26;
+        drawPolyline(ctx, [[x, wy], [x + seg * 0.35, wy - 4], [x + seg * 0.7, wy + 2], [x + seg, wy - 2]], "rgb(176,230,250)", 2);
+        x += seg + 18 + rnd() * 24;
+      }
+    }
+    ctx.restore();
+    const midY = poolY + halfH;
+    for (let i = 0, x = poolX + 12; x < poolX + poolW - 8; x += 24, i++) {
+      ctx.beginPath(); ctx.arc(x, midY + 2, 5, 0, Math.PI * 2); ctx.fillStyle = "rgb(20,78,118)"; ctx.fill();
+      ctx.beginPath(); ctx.arc(x, midY, 4, 0, Math.PI * 2); ctx.fillStyle = i % 2 === 0 ? "rgb(240,86,70)" : "rgb(246,242,226)"; ctx.fill();
+      ctx.beginPath(); ctx.arc(x - 1, midY - 1, 1, 0, Math.PI * 2); ctx.fillStyle = i % 2 === 0 ? "#fff" : "rgb(216,96,82)"; ctx.fill();
+    }
+    fillRR(ctx, poolX - 2, poolY - 2, poolW + 4, poolH + 4, 6, null, "rgb(24,92,138)", 3);
+    fillRR(ctx, poolX, poolY, poolW, poolH, 4, null, "rgb(232,248,255)", 2);
+    ctx.fillStyle = "rgba(20,52,14,0.16)";
+    ctx.fillRect(BOARD_X, BOARD_Y, BOARD_W, 14);
+  }
+
+  function makePoolBackground() {
+    return makeBackground(true);
+  }
+
+  function drawPoolWater(ctx, t) {
+    const top = BOARD_Y + WATER_ROWS[0] * CELL_H + 10;
+    const h = WATER_ROWS.length * CELL_H - 20;
+    const x0 = BOARD_X + 4, w = BOARD_W - 8;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0, top, w, h); ctx.clip();
+    for (let i = 0; i < 6; i++) {
+      const y = 16 + (i * (h - 32)) / 5 + Math.sin(t * 1.3 + i * 1.7) * 3;
+      const speed = 26 + i * 6;
+      const start = ((t * speed + i * 97) % (w + 160)) - 80;
+      for (let seg = 0; seg < 3; seg++) {
+        const sx = start + seg * 34;
+        if (sx < -30 || sx > w) continue;
+        const xa = Math.max(0, sx), xb = Math.min(w, sx + 26);
+        if (xb - xa < 4) continue;
+        const yy = Math.max(2, Math.min(h - 2, y + Math.sin(t * 2.4 + seg + i) * 2));
+        drawLine(ctx, x0 + xa, top + yy, x0 + xb, top + yy, "rgba(196,240,255,0.29)", 2);
+      }
+    }
+    for (let i = 0; i < 14; i++) {
+      const px = (i * 113 + 37) % w, py = (i * 57 + 18) % h;
+      const pulse = 0.5 + 0.5 * Math.sin(t * 2.6 + i * 1.9);
+      if (pulse > 0.55) {
+        const alpha = (0.43 * (pulse - 0.55)) / 0.45;
+        ctx.beginPath(); ctx.arc(x0 + px, top + py, i % 3 ? 2 : 3, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(236,250,255,${alpha.toFixed(3)})`; ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   function makeMenuBackdrop(drawWoodFrame, drawWell) {
     const c = document.createElement("canvas");
     c.width = SCREEN_W;
@@ -1284,8 +1513,9 @@
 
   window.PVZArt = {
     SCREEN_W, SCREEN_H, COLS, ROWS, CELL_W, CELL_H, BOARD_X, BOARD_Y, BOARD_W, BOARD_H, BOARD_RIGHT, BOARD_BOTTOM,
+    WATER_ROWS,
     laneCenter, fillRR, vgrad, hgrad, drawPoly, drawLine, drawPolyline, plumpLeaf,
-    drawSun, drawPea, drawFoodIcon, drawShovelIcon, drawMower, drawZombieHead,
-    drawPlant, drawZombie, makeBackground, makeMenuBackdrop, getPlantIcon,
+    drawSun, drawPea, drawFoodIcon, drawShovelIcon, drawMower, drawZombieHead, drawWaterIcon,
+    drawPlant, drawZombie, makeBackground, makePoolBackground, drawPoolWater, makeMenuBackdrop, getPlantIcon,
   };
 })();

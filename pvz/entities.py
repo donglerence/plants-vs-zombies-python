@@ -355,7 +355,7 @@ class Shooter(Plant):
     def has_target(self) -> bool:
         rows = self.lanes()
         for z in self.game.zombies:
-            if z.row in rows and not z.dead and self.cx - 16 < z.x <= C.SCREEN_W - 8:
+            if z.row in rows and not z.dead and not z.submerged and self.cx - 16 < z.x <= C.SCREEN_W - 8:
                 return True
         return False
 
@@ -450,6 +450,22 @@ class Jalapeno(Plant):
         self.fuse = min(self.fuse, 0.05)
 
 
+class LilyPad(Plant):
+    kind = "lilypad"
+
+    def feed(self):
+        super().feed()
+        # 能量豆大招：为同行所有空水面铺满睡莲
+        for c in range(C.COLS):
+            if self.game.lily_grid[self.row][c] is not None or self.game.grid[self.row][c] is not None:
+                continue
+            lily = LilyPad(self.game, c, self.row)
+            self.game.lily_grid[self.row][c] = lily
+            self.game.lilies.append(lily)
+            self.game.burst(lily.cx, lily.cy + 20, 10, (150, 230, 170), spread=90, size=3)
+        self.game.audio.play("plant", 0.6)
+
+
 class Mine(Plant):
     kind = "mine"
 
@@ -522,7 +538,7 @@ class Chomper(Plant):
         self.chew = 0.0
         # 能量豆大招：瞬间吞噬前方 2.6 格内最多 3 只僵尸（巨人则造成重咬伤害）
         victims = [z for z in self.game.zombies
-                   if z.row == self.row and not z.dead and not z.jumping
+                   if z.row == self.row and not z.dead and not z.jumping and not z.submerged
                    and self.cx - 10 <= z.x <= self.cx + C.CELL_W * 2.6]
         victims.sort(key=lambda z: z.x)
         for z in victims[:3]:
@@ -543,7 +559,7 @@ class Chomper(Plant):
             return
         target = None
         for z in self.game.zombies:
-            if z.row == self.row and not z.dead and not z.jumping and \
+            if z.row == self.row and not z.dead and not z.jumping and not z.submerged and \
                     self.cx - 10 <= z.x <= self.cx + C.CHOMP_RANGE:
                 if target is None or z.x < target.x:
                     target = z
@@ -570,6 +586,7 @@ PLANT_CLASSES = {
     "chomper": Chomper,
     "threepeater": Threepeater,
     "jalapeno": Jalapeno,
+    "lilypad": LilyPad,
 }
 
 
@@ -594,7 +611,7 @@ class Pea:
             self.y = self.target_y
         target = None
         for z in self.game.zombies:
-            if z.dead or z.row != self.row or z.jumping:
+            if z.dead or z.row != self.row or z.jumping or z.submerged:
                 continue
             if z.x <= C.SCREEN_W + 12 and z.x - 28 <= self.x <= z.x + 34:
                 if target is None or z.x < target.x:
@@ -624,6 +641,7 @@ class Zombie:
         self.kind = kind
         self.spec = spec
         self.row = row
+        self.water = game.is_water(row)
         self.x = C.ZOMBIE_SPAWN_X + random.uniform(0, 60)
         self.y = C.lane_center(row) + 8
         self.max_hp = float(spec.hp) * hp_mult
@@ -722,6 +740,14 @@ class Zombie:
         for plant in self.game.plants:
             if plant.row == self.row and not plant.dead and plant.cx - 22 <= self.x <= plant.cx + 62:
                 return plant
+        # 泳池水面：上方植物被吃掉或铲除后，继续啃食承托的睡莲
+        if 0 <= col < C.COLS:
+            lily = self.game.lily_grid[self.row][col]
+            if lily is not None and not lily.dead:
+                return lily
+        for lily in self.game.lilies:
+            if lily.row == self.row and not lily.dead and lily.cx - 22 <= self.x <= lily.cx + 62:
+                return lily
         return None
 
     @property
@@ -729,6 +755,11 @@ class Zombie:
         if self.armor_broken and self.kind in ("cone", "bucket"):
             return "normal"
         return self.kind
+
+    @property
+    def submerged(self) -> bool:
+        """潜水僵尸在水面下潜行时无法被豌豆、大嘴花选中，浮出啃食时才可攻击。"""
+        return self.spec.diver and self.water and not self.eating and not self.jumping
 
     def take_damage(self, amount, slow=False):
         if self.dead:
@@ -759,14 +790,16 @@ class Zombie:
         assets.draw_zombie(surf, self.x, self.y, self.visual_kind, self.t, self.eating,
                            self.slow > 0, self.flash, max(0.0, self.hp / self.max_hp),
                            raged=self.raged, pole=self.pole, jump=self.jump_y,
-                           smash=self.smash_phase)
+                           smash=self.smash_phase, ducky=self.water and not self.spec.diver,
+                           submerged=self.submerged)
 
 
-# ---------------- 割草机 ----------------
+# ---------------- 割草机 / 泳池清洁车 ----------------
 class LawnMower:
-    def __init__(self, game, row: int):
+    def __init__(self, game, row: int, pool: bool = False):
         self.game = game
         self.row = row
+        self.pool = pool
         self.x = float(C.MOWER_X)
         self.y = C.lane_center(row) + 30
         self.state = "idle"
@@ -794,4 +827,4 @@ class LawnMower:
     def draw(self, surf):
         if self.state == "done":
             return
-        assets.draw_mower(surf, self.x, self.y, self.state == "running", self.t)
+        assets.draw_mower(surf, self.x, self.y, self.state == "running", self.t, pool=self.pool)

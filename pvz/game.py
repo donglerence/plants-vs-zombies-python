@@ -39,6 +39,7 @@ class Game:
         self.clock = pygame.time.Clock()
         self.audio = audio.Audio()
         self.background = assets.make_background()
+        self.pool_background: pygame.Surface | None = None
         self.mouse_pos = (0, 0)
         self.running = True
         self.time = 0.0
@@ -78,15 +79,21 @@ class Game:
             self._write_save()
 
     # ---------------- 回合初始化 ----------------
+    def is_water(self, row: int) -> bool:
+        return self.pool and row in C.WATER_ROWS
+
     def reset_round(self) -> None:
         conveyor = self.mode == "conveyor"
+        self.pool = self.mode == "pool"
         self.sun = 0 if conveyor else C.START_SUN
         self.food = 0
         self.score = 0
         self.elapsed = 0.0
         self.new_record = False
         self.grid = [[None] * C.COLS for _ in range(C.ROWS)]
+        self.lily_grid = [[None] * C.COLS for _ in range(C.ROWS)]
         self.plants = []
+        self.lilies = []
         self.zombies = []
         self.peas = []
         self.suns = []
@@ -94,7 +101,7 @@ class Game:
         self.texts = []
         self.corpses = []
         self.fires = []
-        self.mowers = [LawnMower(self, row) for row in range(C.ROWS)]
+        self.mowers = [LawnMower(self, row, pool=self.is_water(row)) for row in range(C.ROWS)]
         self.waves = WaveManager(self.mode)
         self.cooldowns = {key: 0.0 for key in C.PLANT_ORDER}
         self.belt: list[str] = []
@@ -124,7 +131,13 @@ class Game:
             for _ in range(2):
                 self.belt.append(self._roll_belt())
         self.state = "playing"
-        self.announce(assets.tr("belt_hint" if self.mode == "conveyor" else "prep"), (228, 240, 206))
+        if self.mode == "conveyor":
+            prompt = assets.tr("belt_hint")
+        elif self.mode == "pool":
+            prompt = assets.tr("pool_prep")
+        else:
+            prompt = assets.tr("prep")
+        self.announce(prompt, (228, 240, 206))
         self.audio.play("plant", 0.6)
 
     def to_menu(self) -> None:
@@ -144,8 +157,12 @@ class Game:
 
     # ---------------- 卡片 ----------------
     def cards(self) -> list[str]:
-        """当前种子栏里的卡片：普通模式是全部大肥鱼，传送带模式是传送带上的卡。"""
-        return list(self.belt) if self.mode == "conveyor" else list(C.PLANT_ORDER)
+        """当前种子栏里的卡片：泳池关卡额外解锁睡莲，传送带模式使用传送带上的卡。"""
+        if self.mode == "conveyor":
+            return list(self.belt)
+        if self.mode == "pool":
+            return list(C.PLANT_ORDER)
+        return list(C.LAND_PLANT_ORDER)
 
     def _roll_belt(self) -> str:
         keys = [k for k in C.PLANT_ORDER if C.PLANTS[k].belt_weight > 0]
@@ -184,6 +201,8 @@ class Game:
                 self.start("endless")
             elif key in (pygame.K_3, pygame.K_KP3):
                 self.start("conveyor")
+            elif key in (pygame.K_4, pygame.K_KP4):
+                self.start("pool")
             return
 
         if key == pygame.K_r:
@@ -223,8 +242,8 @@ class Game:
 
         if key == pygame.K_f:
             self.select_food()
-        elif key in _NUMBER_KEYS:
-            index = _NUMBER_KEYS.index(key)
+        elif key in _NUMBER_KEYS or key == pygame.K_MINUS:
+            index = 10 if key == pygame.K_MINUS else _NUMBER_KEYS.index(key)
             cards = self.cards()
             if index < len(cards):
                 self.select_seed(cards[index], slot=index)
@@ -277,8 +296,9 @@ class Game:
                 return
 
         if pos[1] < C.HUD_H:
-            for i, key in enumerate(self.cards()):
-                if ui.seed_rect(i).collidepoint(pos):
+            cards = self.cards()
+            for i, key in enumerate(cards):
+                if ui.seed_rect(i, len(cards)).collidepoint(pos):
                     self.select_seed(key, drag=True, slot=i)
                     return
             if ui.SHOVEL_RECT.collidepoint(pos):
@@ -358,13 +378,20 @@ class Game:
             self.toast(assets.tr("hint_food"))
 
     def can_place(self, col: int, row: int) -> bool:
-        if self.grid[row][col] is not None:
-            return False
         if self.selected not in C.PLANTS:
+            return False
+        spec = C.PLANTS[self.selected]
+        water = self.is_water(row)
+        if spec.key == "lilypad":
+            if not water or self.lily_grid[row][col] is not None or self.grid[row][col] is not None:
+                return False
+        elif water:
+            if self.grid[row][col] is not None or self.lily_grid[row][col] is None:
+                return False
+        elif self.grid[row][col] is not None:
             return False
         if self.mode == "conveyor":
             return True
-        spec = C.PLANTS[self.selected]
         return self.sun >= spec.cost and self.cooldowns[spec.key] <= 0
 
     def try_plant(self, col: int, row: int) -> bool:
@@ -372,7 +399,26 @@ class Game:
             return False
         spec = C.PLANTS[self.selected]
         belt = self.mode == "conveyor"
-        if self.grid[row][col] is not None:
+        water = self.is_water(row)
+        if spec.key == "lilypad":
+            if not water:
+                self.toast(assets.tr("hint_lily_only"))
+                self.audio.play("error", 0.5)
+                return False
+            if self.lily_grid[row][col] is not None or self.grid[row][col] is not None:
+                self.toast(assets.tr("hint_occupied"))
+                self.audio.play("error", 0.5)
+                return False
+        elif water:
+            if self.grid[row][col] is not None:
+                self.toast(assets.tr("hint_occupied"))
+                self.audio.play("error", 0.5)
+                return False
+            if self.lily_grid[row][col] is None:
+                self.toast(assets.tr("hint_need_lily"))
+                self.audio.play("error", 0.5)
+                return False
+        elif self.grid[row][col] is not None:
             self.toast(assets.tr("hint_occupied"))
             self.audio.play("error", 0.5)
             return False
@@ -387,8 +433,12 @@ class Game:
                 return False
 
         plant = PLANT_CLASSES[spec.key](self, col, row)
-        self.grid[row][col] = plant
-        self.plants.append(plant)
+        if spec.key == "lilypad":
+            self.lily_grid[row][col] = plant
+            self.lilies.append(plant)
+        else:
+            self.grid[row][col] = plant
+            self.plants.append(plant)
         if belt:
             slot = self.selected_slot
             if slot is not None and 0 <= slot < len(self.belt) and self.belt[slot] == spec.key:
@@ -400,12 +450,27 @@ class Game:
             self.cooldowns[spec.key] = spec.cooldown
         self.deselect()
         self.audio.play("plant", 0.75)
-        self.burst(plant.cx, plant.cy + 36, 8, (132, 90, 48), spread=76, size=2.6)
-        self.burst(plant.cx, plant.cy + 32, 5, (108, 196, 56), spread=64, size=2.2)
+        if spec.key == "lilypad":
+            self.burst(plant.cx, plant.cy + 26, 8, (150, 222, 248), spread=80, size=2.6)
+            self.burst(plant.cx, plant.cy + 20, 5, (116, 204, 96), spread=60, size=2.2)
+        else:
+            self.burst(plant.cx, plant.cy + 36, 8, (132, 90, 48), spread=76, size=2.6)
+            self.burst(plant.cx, plant.cy + 32, 5, (108, 196, 56), spread=64, size=2.2)
         return True
 
     def use_shovel(self, col: int, row: int) -> None:
         plant = self.grid[row][col]
+        if plant is None and self.is_water(row):
+            plant = self.lily_grid[row][col]
+            if plant is not None:
+                self.lily_grid[row][col] = None
+                if plant in self.lilies:
+                    self.lilies.remove(plant)
+                plant.dead = True
+                self.burst(plant.cx, plant.cy + 22, 10, (150, 222, 248), spread=90)
+                self.audio.play("plant", 0.5)
+                self.deselect()
+                return
         if plant is None:
             self.audio.play("error", 0.5)
             return
@@ -419,6 +484,8 @@ class Game:
 
     def use_food(self, col: int, row: int) -> None:
         plant = self.grid[row][col]
+        if plant is None and self.is_water(row):
+            plant = self.lily_grid[row][col]
         if plant is None or plant.dead:
             self.audio.play("error", 0.5)
             return
@@ -463,10 +530,14 @@ class Game:
         avoid = set(self.recent_rows[-2:])
         if kind == "giant":
             avoid.update(self.recent_giant_rows[-2:])
-        choices = [r for r in range(C.ROWS) if r not in avoid]
-        if not choices and kind == "giant":
-            choices = [r for r in range(C.ROWS) if r not in self.recent_giant_rows[-1:]]
-        row = random.choice(choices or list(range(C.ROWS)))
+        if kind == "snorkel" and self.pool:
+            water = [r for r in C.WATER_ROWS if r not in avoid]
+            row = random.choice(water or list(C.WATER_ROWS))
+        else:
+            choices = [r for r in range(C.ROWS) if r not in avoid]
+            if not choices and kind == "giant":
+                choices = [r for r in range(C.ROWS) if r not in self.recent_giant_rows[-1:]]
+            row = random.choice(choices or list(range(C.ROWS)))
         self.recent_rows.append(row)
         if kind == "giant":
             self.recent_giant_rows.append(row)
@@ -669,7 +740,11 @@ class Game:
         for plant in self.plants:
             if plant.dead and self.grid[plant.row][plant.col] is plant:
                 self.grid[plant.row][plant.col] = None
+        for lily in self.lilies:
+            if lily.dead and self.lily_grid[lily.row][lily.col] is lily:
+                self.lily_grid[lily.row][lily.col] = None
         self.plants = [p for p in self.plants if not p.dead]
+        self.lilies = [l for l in self.lilies if not l.dead]
         self.zombies = [z for z in self.zombies if not z.dead]
         self.peas = [p for p in self.peas if not p.dead]
         self.suns = [s for s in self.suns if s.state != "gone"]
@@ -679,8 +754,15 @@ class Game:
         self.corpses = [c for c in self.corpses if c.life > 0]
 
     # ---------------- 绘制 ----------------
+    def _current_background(self) -> pygame.Surface:
+        if self.mode == "pool":
+            if self.pool_background is None:
+                self.pool_background = assets.make_pool_background()
+            return self.pool_background
+        return self.background
+
     def draw(self) -> None:
-        self.screen.blit(self.background, (0, 0))
+        self.screen.blit(self._current_background(), (0, 0))
         if self.state == "menu":
             ui.draw_menu(self.screen, self)
         else:
@@ -704,10 +786,15 @@ class Game:
         pygame.display.flip()
 
     def draw_world(self, surf) -> None:
+        if self.pool:
+            assets.draw_pool_water(surf, self.time)
         for mower in self.mowers:
             mower.draw(surf)
         # 按行从上到下绘制，下面的行盖住上面的行，巨人等高个子才不会穿帮
         for row in range(C.ROWS):
+            for lily in self.lilies:
+                if lily.row == row:
+                    lily.draw(surf)
             for plant in self.plants:
                 if plant.row == row:
                     plant.draw(surf)
@@ -741,6 +828,8 @@ class Game:
         y = C.BOARD_Y + row * C.CELL_H
         if self.selected in ("shovel", "food"):
             plant = self.grid[row][col]
+            if plant is None and self.is_water(row):
+                plant = self.lily_grid[row][col]
             if plant is not None:
                 shovel = self.selected == "shovel"
                 pygame.draw.rect(surf, (255, 154, 120) if shovel else (140, 255, 170),

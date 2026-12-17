@@ -10,9 +10,9 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("PVZ_NO_SAVE", "1")
 
 from pvz import config as C, ui  # noqa: E402
-from pvz.entities import Sun, Zombie  # noqa: E402
+from pvz.entities import Pea, Sun, Zombie  # noqa: E402
 from pvz.game import Game  # noqa: E402
-from pvz.level import ADVENTURE_WAVES, WaveManager, endless_wave  # noqa: E402
+from pvz.level import ADVENTURE_WAVES, POOL_WAVES, WaveManager, endless_wave  # noqa: E402
 
 
 class GameTestCase(unittest.TestCase):
@@ -339,7 +339,12 @@ class GameTestCase(unittest.TestCase):
 
     def test_every_plant_can_be_planted_and_updated(self) -> None:
         g = self.g
+        g.start("pool")
         for i, key in enumerate(C.PLANT_ORDER):
+            if key == "lilypad":
+                self.assertTrue(self.plant(8, 2, key), key)
+                continue
+            # 其余十种植物依次种在陆地行，避免占用水面格子
             self.assertTrue(self.plant(i % C.COLS, i // C.COLS, key), key)
         z = Zombie(g, "normal", 4)
         z.x = C.BOARD_X + 8 * C.CELL_W
@@ -502,6 +507,145 @@ class GameTestCase(unittest.TestCase):
         g.use_food(2, 2)
         after = len([p for p in g.plants if p.kind == "mine"])
         self.assertEqual(after, before + 1)
+
+    # ---------------- 泳池关卡 ----------------
+    def test_pool_mode_has_water_lanes_lily_card_and_pool_cleaners(self) -> None:
+        g = self.g
+        g.start("pool")
+        self.assertEqual(len(g.cards()), 11)
+        self.assertIn("lilypad", g.cards())
+        self.assertTrue(g.is_water(2) and g.is_water(3))
+        self.assertFalse(g.is_water(0))
+        self.assertTrue(g.mowers[2].pool and g.mowers[3].pool)
+        self.assertFalse(g.mowers[0].pool)
+        self.assertEqual(g.waves.wave_count, len(POOL_WAVES))
+
+        g.start("adventure")
+        self.assertEqual(len(g.cards()), 10)
+        self.assertNotIn("lilypad", g.cards())
+
+    def test_pool_water_requires_lilypad_and_shovel_layers(self) -> None:
+        g = self.g
+        g.start("pool")
+        g.sun = 9999
+        g.selected = "peashooter"
+        self.assertFalse(g.try_plant(2, 2), "water needs a lily pad first")
+        self.assertIsNone(g.lily_grid[2][2])
+
+        g.selected = "lilypad"
+        self.assertFalse(g.try_plant(2, 0), "lily pad cannot be planted on land")
+        self.assertTrue(g.try_plant(2, 2))
+        lily = g.lily_grid[2][2]
+        self.assertIsNotNone(lily)
+        self.assertIsNone(g.grid[2][2])
+        self.assertIn(lily, g.lilies)
+
+        self.assertTrue(self.plant(2, 2, "peashooter"))
+        carrot = g.grid[2][2]
+        self.assertIsNotNone(carrot)
+        self.assertIs(g.lily_grid[2][2], lily)
+
+        # 铲除上方植物时保留睡莲，再铲一次才移走睡莲
+        g.use_shovel(2, 2)
+        self.assertIsNone(g.grid[2][2])
+        self.assertIs(g.lily_grid[2][2], lily)
+        g.use_shovel(2, 2)
+        self.assertIsNone(g.lily_grid[2][2])
+        self.assertNotIn(lily, g.lilies)
+
+        # 上方植物被啃死后睡莲仍在，僵尸会接着啃睡莲
+        g.cooldowns["wallnut"] = 0.0
+        self.assertTrue(self.plant(3, 3, "lilypad"))
+        g.cooldowns["wallnut"] = 0.0
+        self.assertTrue(self.plant(3, 3, "wallnut"))
+        wall = g.grid[3][3]
+        z = Zombie(g, "normal", 3)
+        z.x = wall.cx + 40
+        g.zombies.append(z)
+        wall.take_damage(wall.hp)
+        self.tick(0.2)
+        self.assertIsNone(g.grid[3][3])
+        lily3 = g.lily_grid[3][3]
+        self.assertIsNotNone(lily3)
+        self.tick(2.0)
+        self.assertLess(lily3.hp, lily3.max_hp, "zombie keeps eating the lily pad")
+
+    def test_pool_lilypad_plant_food_fills_empty_water_in_lane(self) -> None:
+        g = self.g
+        g.start("pool")
+        self.assertTrue(self.plant(0, 2, "lilypad"))
+        lily = g.lily_grid[2][0]
+        g.food = 1
+        g.use_food(0, 2)
+        self.assertEqual(g.food, 0)
+        for col in range(C.COLS):
+            self.assertIsNotNone(g.lily_grid[2][col], f"row 2 col {col} should be covered")
+        self.assertIsNone(g.lily_grid[3][0], "other water lane is untouched")
+        self.assertGreater(lily.boost, 0.0)
+
+    def test_pool_snorkel_submerged_until_eating(self) -> None:
+        g = self.g
+        g.start("pool")
+        self.assertTrue(self.plant(0, 2, "lilypad"))
+        self.assertTrue(self.plant(0, 2, "peashooter"))
+        self.assertTrue(self.plant(4, 2, "lilypad"))
+        self.assertTrue(self.plant(4, 2, "wallnut"))
+        wall = g.grid[2][4]
+
+        z = Zombie(g, "snorkel", 2)
+        z.x = C.BOARD_X + 6 * C.CELL_W
+        g.zombies.append(z)
+        self.assertTrue(z.submerged)
+        self.assertFalse(g.grid[2][0].has_target(), "submerged snorkel should not be targeted")
+
+        # 豌豆会从潜行中的潜水僵尸身上穿过
+        pea = Pea(g, z.x - 20, C.lane_center(2) - 16, 2, 20)
+        pea.update(0.01)
+        self.assertFalse(pea.dead)
+        self.assertEqual(z.hp, z.max_hp)
+
+        # 靠近植物浮出水面啃食后，才会受到射手攻击
+        z.x = wall.cx + 40
+        self.tick(0.2)
+        self.assertTrue(z.eating)
+        self.assertFalse(z.submerged)
+        self.assertTrue(g.grid[2][0].has_target())
+        self.tick(2.0)
+        self.assertLess(z.hp, z.max_hp, "surfaced snorkel can be shot")
+
+    def test_pool_snorkel_spawns_only_in_water_rows(self) -> None:
+        g = self.g
+        g.start("pool")
+        for _ in range(20):
+            g.spawn_zombie("snorkel")
+        snorkels = [z for z in g.zombies if z.kind == "snorkel"]
+        self.assertEqual(len(snorkels), 20)
+        self.assertTrue(all(z.row in C.WATER_ROWS for z in snorkels))
+        self.assertTrue(all(z.submerged for z in snorkels))
+
+    def test_pool_wave_table_is_valid(self) -> None:
+        for wave in POOL_WAVES:
+            for kind in wave["zombies"]:
+                self.assertIn(kind, C.ZOMBIES)
+        self.assertTrue(any("snorkel" in w["zombies"] for w in POOL_WAVES))
+        self.assertTrue(any(w.get("flag") for w in POOL_WAVES))
+        mgr = WaveManager("pool")
+        self.assertIs(mgr.table, POOL_WAVES)
+        self.assertEqual(mgr.wave_count, len(POOL_WAVES))
+
+    def test_pool_mode_can_be_cleared(self) -> None:
+        g = self.g
+        g.start("pool")
+        g.sun = 99999
+        for _ in range(20 * 400):
+            for zombie in list(g.zombies):
+                if not zombie.dead:
+                    zombie.take_damage(9999)
+            if g.state != "playing":
+                break
+            g.update(1 / 20)
+        self.assertTrue(g.waves.finished)
+        self.assertEqual(g.state, "won")
 
 
 if __name__ == "__main__":

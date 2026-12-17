@@ -1,4 +1,4 @@
-"""美术冒烟测试：十种经典植物、七种僵尸与 UI 图标都能正常 2.5D 绘制且彼此不同。"""
+"""美术冒烟测试：十一种经典植物、八种僵尸、泳池场景与 UI 图标都能正常 2.5D 绘制且彼此不同。"""
 
 from __future__ import annotations
 
@@ -80,6 +80,43 @@ class PlantArtTestCase(unittest.TestCase):
         assets.draw_sun_icon(surf, 60, 60, 0.0, 22)
         alphas = {surf.get_at((x, 60))[3] for x in range(0, 120)}
         self.assertTrue(any(0 < a < 255 for a in alphas), "edges should be anti-aliased")
+
+    def test_pool_scene_and_pool_entities_render(self) -> None:
+        bg = assets.make_background()
+        pool_bg = assets.make_pool_background()
+        self.assertEqual(pool_bg.get_size(), (C.SCREEN_W, C.SCREEN_H))
+        self.assertNotEqual(pygame.image.tobytes(bg, "RGB"), pygame.image.tobytes(pool_bg, "RGB"))
+
+        water = pygame.Surface((C.SCREEN_W, C.SCREEN_H))
+        water.fill((30, 120, 170))
+        before = pygame.image.tobytes(water, "RGB")
+        assets.draw_pool_water(water, 1.2)
+        self.assertNotEqual(pygame.image.tobytes(water, "RGB"), before)
+
+        surf = pygame.Surface((200, 200), pygame.SRCALPHA)
+        assets.draw_mower(surf, 60, 100, pool=False)
+        mower_pixels = pygame.image.tobytes(surf, "RGBA")
+        surf.fill((0, 0, 0, 0))
+        assets.draw_mower(surf, 60, 100, pool=True)
+        self.assertNotEqual(pygame.image.tobytes(surf, "RGBA"), mower_pixels)
+
+        surf = pygame.Surface((300, 260), pygame.SRCALPHA)
+        assets.draw_zombie(surf, 150, 150, "normal", 0.7, ducky=True)
+        ducky_pixels = pygame.image.tobytes(surf, "RGBA")
+        surf.fill((0, 0, 0, 0))
+        assets.draw_zombie(surf, 150, 150, "normal", 0.7)
+        self.assertNotEqual(pygame.image.tobytes(surf, "RGBA"), ducky_pixels)
+
+        surf = pygame.Surface((300, 260), pygame.SRCALPHA)
+        assets.draw_zombie(surf, 150, 150, "snorkel", 0.7, submerged=True)
+        self.assertGreater(pygame.mask.from_surface(surf).count(), 80)
+        surf.fill((0, 0, 0, 0))
+        assets.draw_zombie(surf, 150, 150, "snorkel", 0.7)
+        self.assertGreater(pygame.mask.from_surface(surf).count(), 1500)
+
+        icon = pygame.Surface((80, 80), pygame.SRCALPHA)
+        assets.draw_water_icon(icon, 40, 40, 14)
+        self.assertGreater(pygame.mask.from_surface(icon).count(), 150)
 
 
 if __name__ == "__main__":

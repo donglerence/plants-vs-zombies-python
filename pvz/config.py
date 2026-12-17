@@ -22,6 +22,9 @@ BOARD_H = ROWS * CELL_H
 BOARD_RIGHT = BOARD_X + BOARD_W
 BOARD_BOTTOM = BOARD_Y + BOARD_H
 
+# 泳池关卡：中间两行为水面，其余为草坪
+WATER_ROWS = (2, 3)
+
 # 僵尸从屏幕右侧进入，走到房屋位置就算失败
 ZOMBIE_SPAWN_X = SCREEN_W + 40
 MOWER_X = BOARD_X - 34
@@ -120,7 +123,8 @@ class PlantSpec:
 
 
 PLANT_ORDER = ("sunflower", "peashooter", "wallnut", "snowpea", "repeater", "cherrybomb",
-               "mine", "chomper", "threepeater", "jalapeno")
+               "mine", "chomper", "threepeater", "jalapeno", "lilypad")
+LAND_PLANT_ORDER = tuple(key for key in PLANT_ORDER if key != "lilypad")
 
 PLANTS: dict[str, PlantSpec] = {
     "sunflower": PlantSpec(
@@ -163,6 +167,10 @@ PLANTS: dict[str, PlantSpec] = {
         "jalapeno", "火爆辣椒", "Jalapeno", "化作烈焰摧毁整条路线上的僵尸", "Destroys an entire lane of zombies",
         cost=125, cooldown=35.0, hp=300, belt_weight=3,
     ),
+    "lilypad": PlantSpec(
+        "lilypad", "睡莲", "Lily Pad", "只能种在泳池水面，用来承托其它植物", "Floats on pool water to support other plants",
+        cost=25, cooldown=7.5, hp=300,
+    ),
 }
 
 
@@ -181,6 +189,7 @@ class ZombieSpec:
     run_speed: float = 0.0
     smash: float = 0.0         # >0 表示每次攻击一次性砸下的伤害（巨人）
     smash_interval: float = 1.6
+    diver: bool = False        # 潜水僵尸：水面下潜行，浮出啃食时才能被攻击
 
 
 ZOMBIES: dict[str, ZombieSpec] = {
@@ -194,6 +203,8 @@ ZOMBIES: dict[str, ZombieSpec] = {
                         rage_below=210.0, rage_speed=2.5),
     "giant": ZombieSpec("giant", "巨人僵尸", "Gargantuar", hp=3000, speed=13.0, score=150,
                         smash=1100.0, smash_interval=1.7),
+    "snorkel": ZombieSpec("snorkel", "潜水僵尸", "Snorkel Zombie", hp=280, speed=24.0, score=30,
+                          diver=True),
 }
 
 
@@ -201,9 +212,9 @@ ZOMBIES: dict[str, ZombieSpec] = {
 # 中文 / English，若系统缺少中文字体会自动使用英文
 TEXTS: dict[str, tuple[str, str]] = {
     "title": ("植物大战僵尸", "PLANTS vs. ZOMBIES"),
-    "subtitle": ("经典庭院防线 · 2.5D 重制版", "Classic Front Yard · 2.5D Remastered"),
+    "subtitle": ("经典庭院与泳池防线 · 2.5D 重制版", "Classic Lawn & Pool · 2.5D Remastered"),
     "start": ("开始游戏", "START GAME"),
-    "menu_hint": ("守卫前院草坪，绝不能让僵尸闯进家门！", "Defend your lawn — don't let the zombies eat your brains!"),
+    "menu_hint": ("守卫前院与泳池，绝不能让僵尸闯进家门！", "Defend the lawn and pool — don't let the zombies eat your brains!"),
     "ctrl1": ("点击收集阳光 · 选卡种植物 · 右键取消", "Click sun · pick card · plant on lawn"),
     "ctrl2": ("空格 暂停  F 能量豆  R 重开  M 静音  Q 菜单", "SPACE pause  F food  R restart  M mute  Q menu"),
     "paused": ("游戏暂停", "GAME PAUSED"),
@@ -223,13 +234,19 @@ TEXTS: dict[str, tuple[str, str]] = {
     "sun": ("阳光", "SUN"),
     "hint_sun": ("阳光不足！", "Not enough sun!"),
     "hint_cd": ("种子还在装填冷却中", "Seed packet is recharging"),
-    "hint_occupied": ("这格草坪已经种了植物", "This lawn tile is occupied"),
+    "hint_occupied": ("这格已经种了植物", "This tile is occupied"),
+    "hint_lily_only": ("睡莲只能种在泳池水面上", "Lily Pads can only be planted on pool water"),
+    "hint_need_lily": ("水面上需要先种睡莲", "Plant a Lily Pad on the water first"),
     "mode_adventure": ("冒险模式", "ADVENTURE"),
     "mode_endless": ("无尽生存", "SURVIVAL: ENDLESS"),
     "mode_conveyor": ("传送带关卡", "CONVEYOR-BELT"),
-    "mode_adventure_desc": ("12 波庭院攻防 · 十种经典植物", "12 lawn waves · all 10 classic plants"),
-    "mode_endless_desc": ("尸潮逐波强化 · 挑战生存极限", "Relentless waves · beat your best record"),
-    "mode_conveyor_desc": ("无需阳光 · 传送带随机发卡作战", "No sun · deploy plants off the belt"),
+    "mode_pool": ("泳池关卡", "POOL PARTY"),
+    "mode_adventure_desc": ("12 波庭院攻防\n十种经典植物", "12 lawn waves\n10 classic plants"),
+    "mode_endless_desc": ("尸潮逐波强化\n挑战最高纪录", "Relentless waves\nBeat your best record"),
+    "mode_conveyor_desc": ("无需阳光\n传送带随机发卡", "No sun needed\nRandom seed packets"),
+    "mode_pool_desc": ("后院泳池夜战\n睡莲渡水 · 潜水僵尸", "Backyard pool\nLily Pads · Snorkel Zombies"),
+    "pool_prep": ("泳池关卡！先用睡莲铺出水面防线！", "POOL LEVEL! Lay Lily Pads across the water!"),
+    "snorkel_wave": ("潜水僵尸来袭！浮出水面啃食时才可被攻击", "Snorkel Zombies! Hit them while they surface to eat"),
     "best": ("最高纪录：第 {wave} 波 · {score} 分", "Best: Wave {wave} · {score} pts"),
     "wave_endless": ("无尽 · 第 {n} 波", "Endless · Wave {n}"),
     "food": ("能量豆", "PLANT FOOD"),
