@@ -848,11 +848,87 @@
     }
   }
 
+  const gardenColors = {"needle": [101, 205, 100], "briar": [223, 102, 125], "frostbell": [102, 218, 250], "ember": [255, 128, 54], "prism": [176, 136, 253], "siphon": [237, 66, 113], "fan": [36, 200, 149], "hammer": [242, 182, 55], "tide": [33, 188, 217], "pearl": [239, 162, 244]};
+
+  function drawGarden(ctx, kind, x, y, t, flash) {
+    const color = gardenColors[kind], ink = [38,44,64], leaf = [76,179,70], gold = [255,207,79];
+    y += 2 * Math.sin(3*t);
+    if (kind === "tide" || kind === "pearl") drawWaterWake(ctx,x,y+32,39,8);
+    function oval(dx,dy,w,h,base=color,angle=0) {
+      const dark = base.map(c => Math.floor(c*0.54)), light = base.map(c => Math.min(255,c+65));
+      shadedOval(ctx,x+dx,y+dy,w,h,base,dark,light,ink,angle,flash,true,1.7);
+    }
+    function shard(dx,dy,w,h,base) {
+      const pts = [[0,-1],[1,0],[0,1],[-1,0]].map(([a,b]) => [x+dx+w*a,y+dy+h*b]);
+      drawPoly(ctx,pts,rgb(base),rgb(ink),1.8);
+      drawPoly(ctx,[pts[0],[x+dx,y+dy],pts[3]],"white");
+    }
+    oval(0,15,6,21,leaf);
+    for (const s of [-1,1]) oval(s*15,26,21,9,leaf,-s*0.45);
+    switch (kind) {
+      case "needle":
+        for (let i=0;i<3;i++) oval(0,-27+i*13,12+i*9,15,[39,138+i*14,82]);
+        shard(0,-41,5,11,gold);
+        break;
+      case "briar":
+        for (let i=0;i<12;i++) shard(30*Math.cos(i*Math.PI/6),27*Math.sin(i*Math.PI/6)-5,6,9,gold);
+        break;
+      case "frostbell":
+        for (const s of [-1,1]) {
+          oval(17*s,-22,12,19,[60,144,215],s*0.6);
+          shard(26*s,-2,6,13,[255,255,255]);
+        }
+        oval(0,-35,6,7,gold);
+        break;
+      case "ember":
+        for (let i=-1;i<=1;i++) oval(i*14,-20,10,26-Math.abs(i)*7,[235,65,28],i*0.38);
+        shard(1,-29,7,15,gold);
+        break;
+      case "prism":
+        for (let i=-2;i<=2;i++) shard(i*14,-26+i*i*6,10,20,i%2 ? [159,110,247] : [93,226,241]);
+        break;
+      case "siphon":
+        for (const s of [-1,1]) {
+          oval(14*s,-17,17,18,color);
+          oval(31*s,8,6,15,[151,41,96],s*0.55);
+        }
+        break;
+      case "fan":
+        for (let i=-3;i<=3;i++) {
+          const a=i*0.44;
+          oval(27*Math.sin(a),4-27*Math.cos(a),8,23,i%2 ? leaf : color,a);
+        }
+        break;
+      case "hammer":
+        for (const s of [-1,1]) {
+          oval(28*s,-5,12,20,[126,97,63]);
+          oval(30*s,-8,10,12,gold);
+        }
+        oval(0,-22,25,13,[199,115,25]);
+        break;
+      case "tide":
+        for (const s of [-1,1]) for (let i=0;i<3;i++) oval(s*(29+4*Math.sin(i+t)),12-16*i,8,12,[44,162,175]);
+        oval(0,-28,10,12,[114,245,231]);
+        break;
+      case "pearl":
+        for (let i=-2;i<=2;i++) oval(13*i,-14+5*i*i,11,22,[208,113,211],i*0.51);
+        oval(0,-35,9,9,[244,238,255]);
+        break;
+    }
+    oval(0,-3,kind === "briar" || kind === "hammer" ? 25 : 21,20);
+    for (const s of [-1,1]) {
+      ctx.beginPath(); ctx.arc(x+3+8*s,y-5,4,0,Math.PI*2); ctx.fillStyle=rgb(ink); ctx.fill();
+      ctx.beginPath(); ctx.arc(x+4+8*s,y-6,1.6,0,Math.PI*2); ctx.fillStyle="white"; ctx.fill();
+    }
+    drawLine(ctx,x,y+4,x+6,y+4,rgb(ink),2);
+  }
+
   function drawPlant(ctx, kind, cx, cy, t = 0, hpRatio = 1, flash = 0, shadow = true, aux = 0) {
-    if (shadow && !["lilypad", "sparkreed", "shellroot"].includes(kind)) {
+    if (shadow && !["lilypad", "sparkreed", "shellroot", "tide", "pearl"].includes(kind)) {
       const rx = (kind === "wallnut" || kind === "cherrybomb" || kind === "threepeater") ? 31 : 27;
       groundShadow(ctx, cx, cy + 43, rx, 8.5);
     }
+    if (gardenColors[kind]) return drawGarden(ctx,kind,cx,cy,t,flash);
     switch (kind) {
       case "sunflower": drawSunflower(ctx, cx, cy, t, flash); break;
       case "peashooter": drawPeashooter(ctx, cx, cy, t, flash, "pea"); break;

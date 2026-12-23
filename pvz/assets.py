@@ -518,7 +518,9 @@ def _plant_body(surf, kind, cx, cy, t, hp_ratio, flash, shadow, aux):
     if shadow and kind not in C.WATER_PLANTS:
         rx = 31 if kind in ("wallnut", "cherrybomb", "threepeater") else 27
         _ground_shadow(surf, cx, cy + 43, rx, 8.5)
-    if kind == "lilypad":
+    if kind in C.GARDEN:
+        _draw_garden(surf, kind, cx, cy, t, flash)
+    elif kind == "lilypad":
         _draw_lilypad(surf, cx, cy, t, flash)
     elif kind in ("sparkreed", "shellroot"):
         _draw_aquatic(surf, kind, cx, cy, t, flash)
@@ -1061,6 +1063,78 @@ def _draw_jalapeno(surf, cx, cy, t, flash):
     _pd.polygon(surf, (255, 164, 34), [(bx - 8, by + 4), (bx + 8, by + 4), (bx + 6, by + 12), (bx - 6, by + 12)])
     for tx in (-6, -1, 4):
         _pd.polygon(surf, C.WHITE, [(bx + tx - 2, by + 2.5), (bx + tx + 2, by + 2.5), (bx + tx, by + 7)])
+
+
+def _draw_garden(surf, kind, x, y, t, flash):
+    color = C.GARDEN_COLORS[kind]
+    ink = (38, 44, 64)
+    leaf = (76, 179, 70)
+    gold = (255, 207, 79)
+    y += 2 * math.sin(3 * t)
+    if kind in C.WATER_PLANTS:
+        _draw_water_wake(surf, x, y + 32, 39, 8)
+
+    def oval(dx, dy, w, h, base=color, angle=0):
+        dark = tuple(int(c * 0.54) for c in base)
+        light = tuple(min(255, c + 65) for c in base)
+        _shaded_oval(surf, x + dx, y + dy, w, h, base, dark, light, ink, angle, flash, outline_w=1.7)
+
+    def shard(dx, dy, w, h, base):
+        points = [(x + dx + w * a, y + dy + h * b) for a, b in ((0, -1), (1, 0), (0, 1), (-1, 0))]
+        _pd.polygon(surf, base, points)
+        _pd.polygon(surf, ink, points, 1.8)
+        _pd.polygon(surf, C.WHITE, [points[0], (x + dx, y + dy), points[3]])
+
+    oval(0, 15, 6, 21, leaf)
+    for side in (-1, 1):
+        oval(side * 15, 26, 21, 9, leaf, -side * 0.45)
+    if kind == "needle":
+        for i in range(3):
+            oval(0, -27 + i * 13, 12 + i * 9, 15, (39, 138 + i * 14, 82))
+        shard(0, -41, 5, 11, gold)
+    elif kind == "briar":
+        for i in range(12):
+            a = i * math.pi / 6
+            shard(30 * math.cos(a), 27 * math.sin(a) - 5, 6, 9, gold)
+    elif kind == "frostbell":
+        for side in (-1, 1):
+            oval(17 * side, -22, 12, 19, (60, 144, 215), side * 0.6)
+            shard(26 * side, -2, 6, 13, C.WHITE)
+        oval(0, -35, 6, 7, gold)
+    elif kind == "ember":
+        for i in (-1, 0, 1):
+            oval(i * 14, -20, 10, 26 - abs(i) * 7, (235, 65, 28), i * 0.38)
+        shard(1, -29, 7, 15, gold)
+    elif kind == "prism":
+        for i in (-2, -1, 0, 1, 2):
+            shard(i * 14, -26 + i * i * 6, 10, 20, (159, 110, 247) if i % 2 else (93, 226, 241))
+    elif kind == "siphon":
+        for side in (-1, 1):
+            oval(14 * side, -17, 17, 18, color)
+            oval(31 * side, 8, 6, 15, (151, 41, 96), side * 0.55)
+    elif kind == "fan":
+        for i in range(-3, 4):
+            a = i * 0.44
+            oval(27 * math.sin(a), 4 - 27 * math.cos(a), 8, 23, leaf if i % 2 else color, a)
+    elif kind == "hammer":
+        for side in (-1, 1):
+            oval(28 * side, -5, 12, 20, (126, 97, 63))
+            oval(30 * side, -8, 10, 12, gold)
+        oval(0, -22, 25, 13, (199, 115, 25))
+    elif kind == "tide":
+        for side in (-1, 1):
+            for i in range(3):
+                oval(side * (29 + 4 * math.sin(i + t)), 12 - 16 * i, 8, 12, (44, 162, 175))
+        oval(0, -28, 10, 12, (114, 245, 231))
+    else:
+        for i in range(-2, 3):
+            oval(13 * i, -14 + 5 * i * i, 11, 22, (208, 113, 211), i * 0.51)
+        oval(0, -35, 9, 9, (244, 238, 255))
+    oval(0, -3, 25 if kind in ("briar", "hammer") else 21, 20, color)
+    for side in (-1, 1):
+        _pd.circle(surf, ink, (x + 3 + 8 * side, y - 5), 4)
+        _pd.circle(surf, C.WHITE, (x + 4 + 8 * side, y - 6), 1.6)
+    _pd.line(surf, ink, (x, y + 4), (x + 6, y + 4), 2)
 
 
 def _draw_aquatic(surf, kind, x, y, t, flash):

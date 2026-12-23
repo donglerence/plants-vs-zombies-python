@@ -122,17 +122,82 @@ class PlantSpec:
     belt_weight: int = 0     # 传送带模式里出现的权重（0 表示不出现）
 
 
-WATER_PLANTS = ("lilypad", "sparkreed", "shellroot")
+GARDEN = ("needle", "briar", "frostbell", "ember", "prism", "siphon", "fan", "hammer", "tide", "pearl")
+GARDEN_COLORS = {
+    "needle": (101, 205, 100),
+    "briar": (223, 102, 125),
+    "frostbell": (102, 218, 250),
+    "ember": (255, 128, 54),
+    "prism": (176, 136, 253),
+    "siphon": (237, 66, 113),
+    "fan": (36, 200, 149),
+    "hammer": (242, 182, 55),
+    "tide": (33, 188, 217),
+    "pearl": (239, 162, 244),
+}
+WATER_PLANTS = ("lilypad", "sparkreed", "shellroot", "tide", "pearl")
 PLANT_ORDER = ("sunflower", "peashooter", "wallnut", "snowpea", "repeater", "cherrybomb",
-               "mine", "chomper", "threepeater", "jalapeno") + WATER_PLANTS
+               "mine", "chomper", "threepeater", "jalapeno") + WATER_PLANTS[:3] + GARDEN
 LAND_PLANT_ORDER = tuple(key for key in PLANT_ORDER if key not in WATER_PLANTS)
 
-# The first three seeds are available from the start. Each first clear adds one.
+# Each first clear unlocks a pair, preserving existing save progress.
 REWARDS = ("mine", "snowpea", "cherrybomb", "repeater", "chomper", "threepeater", "jalapeno")
+UNLOCK_STAGE = {key: i for i, key in enumerate(REWARDS, 1)}
+UNLOCK_STAGE.update({key: i for i, key in enumerate(GARDEN[:8])})
 STAGE_WAVES = (2, 3, 4, 5, 6, 7, 9, 12)
 POOL_RECOMMENDED = ("sunflower", "peashooter", "wallnut", "lilypad", "sparkreed", "shellroot", "snowpea", "cherrybomb")
 
 PLANTS: dict[str, PlantSpec] = {
+    "needle": PlantSpec(
+        "needle", "飞针松", "Pin Pine", "每 0.4 秒速射一针，造成 16 点伤害",
+        "Rapid fire, 16 damage every 0.4 s", cost=75, cooldown=5, hp=350,
+        fire_interval=0.4, damage=16, belt_weight=1,
+    ),
+    "briar": PlantSpec(
+        "briar", "荆棘球", "Briar Orb", "扎伤身前一格内所有敌人，每次 40 点",
+        "Hits all enemies within one tile for 40", cost=75, cooldown=10, hp=1600,
+        fire_interval=1, damage=40, belt_weight=1,
+    ),
+    "frostbell": PlantSpec(
+        "frostbell", "霜铃花", "Frost Bell", "冰铃对前两名敌人造成 32 点伤害并减速",
+        "Chills the first two enemies for 32 each", cost=125, cooldown=8, hp=350,
+        fire_interval=1.3, damage=32, belt_weight=1,
+    ),
+    "ember": PlantSpec(
+        "ember", "火星果", "Ember Fruit", "爆裂果实对目标及其相邻一格造成 65 点伤害",
+        "Blasts the target and nearby foes for 65", cost=150, cooldown=9, hp=400,
+        fire_interval=1.8, damage=65, belt_weight=1,
+    ),
+    "prism": PlantSpec(
+        "prism", "虹晶兰", "Prism Orchid", "棱光贯穿同行前方全部目标，每次 38 点",
+        "Pierces the whole lane for 38 damage", cost=175, cooldown=10, hp=375,
+        fire_interval=1.4, damage=38, belt_weight=1,
+    ),
+    "siphon": PlantSpec(
+        "siphon", "红心藤", "Heart Vine", "吸取 42 点生命，每次命中回复自身 20 点",
+        "Deals 42 and restores 20 HP per hit", cost=125, cooldown=8, hp=650,
+        fire_interval=1, damage=42, belt_weight=1,
+    ),
+    "fan": PlantSpec(
+        "fan", "扇羽竹", "Fan Bamboo", "同时攻击本行和上下两行各一个目标，造成 35 点伤害",
+        "Hits one foe in each of three lanes for 35", cost=200, cooldown=10, hp=400,
+        fire_interval=1.2, damage=35, belt_weight=1,
+    ),
+    "hammer": PlantSpec(
+        "hammer", "金锤葵", "Hammer Bloom", "重击 85 点，击中带护甲的目标伤害翻倍",
+        "Slams for 85, double against armor", cost=175, cooldown=10, hp=500,
+        fire_interval=2, damage=85, belt_weight=1,
+    ),
+    "tide": PlantSpec(
+        "tide", "潮汐藻", "Tide Moss", "水面直种，两条水路各打 36 点并减速，可打潜水目标",
+        "Slows one swimmer per water lane for 36, including divers", cost=125, cooldown=7, hp=450,
+        fire_interval=1.2, damage=36, belt_weight=0,
+    ),
+    "pearl": PlantSpec(
+        "pearl", "珍珠莲", "Pearl Lotus", "水面直种，珍珠弹跳攻击最多三个水路目标，每次 55 点",
+        "Bounces to three swimmers for 55 each, including divers", cost=150, cooldown=8, hp=450,
+        fire_interval=1.4, damage=55, belt_weight=0,
+    ),
     "sunflower": PlantSpec(
         "sunflower", "向日葵", "Sunflower", "持续生产额外的阳光", "Produces extra sun over time",
         cost=50, cooldown=7.0, hp=300, sun_interval=10.0, sun_amount=25,

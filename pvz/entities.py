@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 import math
 import random
 
@@ -355,7 +356,7 @@ class Shooter(Plant):
     def has_target(self) -> bool:
         rows = self.lanes()
         for z in self.game.zombies:
-            if z.row in rows and not z.dead and not z.submerged and self.cx - 16 < z.x <= C.SCREEN_W - 8:
+            if z.row in rows and not z.dead and not z.submerged and self.cx - C.CELL_W / 2 <= z.x <= C.SCREEN_W - 8:
                 return True
         return False
 
@@ -366,7 +367,7 @@ class Shooter(Plant):
             # 三线射手的上下两路豌豆从植物本体出发并平滑斜飞分轨入行
             start_y = self.cy - 16 + (row - self.row) * 20 if self.kind == "threepeater" else target_y
             self.game.peas.append(Pea(self.game, self.cx + 30, start_y, row, self.spec.damage,
-                                      snow=snow, target_y=target_y))
+                                      snow=snow, target_y=target_y, origin=self.cx))
             for _ in range(3):
                 self.game.particles.append(Particle(
                     self.cx + 32, start_y, random.uniform(30, 90), random.uniform(-40, 40),
@@ -539,7 +540,7 @@ class Mine(Plant):
         if was_armed:
             # 原版能量豆效果：已破土的土豆雷在附近空格额外抛出 1 颗已破土的土豆雷
             empties = [(c, r) for r in range(C.ROWS) for c in range(C.COLS)
-                       if self.game.grid[r][c] is None]
+                       if self.game.grid[r][c] is None and (not self.game.is_water(r) or self.game.lily_grid[r][c])]
             if empties:
                 c, r = random.choice(empties)
                 bonus = Mine(self.game, c, r)
@@ -594,7 +595,7 @@ class Chomper(Plant):
         # 能量豆大招：瞬间吞噬前方 2.6 格内最多 3 只僵尸（巨人则造成重咬伤害）
         victims = [z for z in self.game.zombies
                    if z.row == self.row and not z.dead and not z.jumping and not z.submerged
-                   and self.cx - 10 <= z.x <= self.cx + C.CELL_W * 2.6]
+                   and self.cx - C.CELL_W / 2 <= z.x <= self.cx + C.CELL_W * 2.6]
         victims.sort(key=lambda z: z.x)
         for z in victims[:3]:
             if z.spec.smash > 0:
@@ -615,7 +616,7 @@ class Chomper(Plant):
         target = None
         for z in self.game.zombies:
             if z.row == self.row and not z.dead and not z.jumping and not z.submerged and \
-                    self.cx - 10 <= z.x <= self.cx + C.CHOMP_RANGE:
+                    self.cx - C.CELL_W / 2 <= z.x <= self.cx + C.CHOMP_RANGE:
                 if target is None or z.x < target.x:
                     target = z
         if target is None:
@@ -630,7 +631,94 @@ class Chomper(Plant):
             self.chew = C.CHOMP_TIME
 
 
+class GardenPlant(Plant):
+    """Instant hits use enemy positions, independently of the short visual trails."""
+
+    def __init__(self, kind, game, col, row):
+        self.kind = kind
+        super().__init__(game, col, row)
+        self.timer = 0
+        self.trails = []
+        self.trail_time = 0
+
+    def targets(self):
+        water = self.kind in C.WATER_PLANTS
+        visible = [z for z in self.game.zombies if not z.dead and not z.jumping
+                   and self.cx - C.CELL_W / 2 <= z.x <= C.SCREEN_W - 8
+                   and (z.water if water else not z.submerged)]
+        visible.sort(key=lambda z: z.x)
+        lane = [z for z in visible if z.row == self.row]
+        if self.kind in ("fan", "tide"):
+            first = {}
+            for z in visible:
+                if abs(z.row - self.row) <= 1:
+                    first.setdefault(z.row, z)
+            return list(first.values())
+        if self.kind == "pearl":
+            return (lane + [z for z in visible if z.row != self.row])[:3]
+        if self.kind == "briar":
+            return [z for z in lane if z.x <= self.cx + C.CELL_W]
+        if self.kind == "ember" and lane:
+            center = lane[0].x
+            return [z for z in visible if abs(z.row - self.row) <= 1 and abs(z.x - center) <= C.CELL_W]
+        if self.kind == "prism":
+            return lane
+        return lane[:2 if self.kind == "frostbell" else 1]
+
+    def feed(self):
+        super().feed()
+        self.timer = 0
+
+    def update(self, dt):
+        super().update(dt)
+        self.timer -= dt
+        self.trail_time -= dt
+        if self.dead or self.timer > 0:
+            return
+        targets = self.targets()
+        if not targets:
+            return
+        self.timer = self.spec.fire_interval / (3 if self.boost > 0 else 1)
+        self.trail_time = min(0.2, self.timer * 0.7)
+        self.trails.clear()
+        start = (self.cx, self.cy - 12)
+        color = C.GARDEN_COLORS[self.kind]
+        for z in targets:
+            end = (z.x, z.y + (18 if z.submerged else -12))
+            points = [start, end]
+            if self.kind in ("ember", "pearl", "hammer"):
+                points = [(start[0] + (end[0] - start[0]) * i / 12,
+                           start[1] + (end[1] - start[1]) * i / 12 - i * (12 - i)) for i in range(13)]
+            self.trails.append(points)
+            if self.kind == "pearl":
+                start = end
+            damage = self.spec.damage
+            if self.kind == "hammer" and z.armor_hp and not z.armor_broken:
+                damage *= 2
+            if self.kind == "siphon":
+                self.hp = min(self.max_hp, self.hp + 20)
+            z.take_damage(damage, slow=self.kind in ("frostbell", "tide"))
+            self.game.burst(*end, 6, color, spread=86, size=4)
+            self.game.texts.append(FloatingText(f"-{damage}", end[0], end[1] - 22, color, 19, 0.55, -45))
+        self.game.audio.play("shoot", 0.4)
+
+    def draw(self, surf):
+        super().draw(surf)
+        if self.trail_time > 0:
+            color = C.GARDEN_COLORS[self.kind]
+            for points in self.trails:
+                if self.kind != "briar":
+                    pygame.draw.lines(surf, color, False, points, 6)
+                    pygame.draw.lines(surf, C.WHITE, False, points, 2)
+                if self.kind in ("briar", "ember", "tide", "hammer"):
+                    pygame.draw.circle(surf, color, points[-1], int(40 - 140 * self.trail_time), 3)
+                elif self.kind == "pearl":
+                    pygame.draw.circle(surf, color, points[6], 9)
+                    pygame.draw.circle(surf, C.WHITE, points[6], 6)
+
+
 PLANT_CLASSES = {
+    **{key: partial(GardenPlant, key) for key in C.GARDEN},
     "sunflower": Sunflower,
     "peashooter": Peashooter,
     "wallnut": WallNut,
@@ -649,7 +737,8 @@ PLANT_CLASSES = {
 
 # ---------------- 泡泡（发射物） ----------------
 class Pea:
-    def __init__(self, game, x, y, row, damage, snow=False, target_y=None):
+    def __init__(self, game, x, y, row, damage, snow=False, target_y=None, origin=None):
+        self.origin = origin
         self.game = game
         self.x, self.y = float(x), float(y)
         self.target_y = float(y if target_y is None else target_y)
@@ -661,6 +750,9 @@ class Pea:
 
     def update(self, dt):
         self.t += dt
+        # Sweep from the plant on the first frame, then from the previous pea position.
+        left = self.x - 34 if self.origin is None else self.origin - C.CELL_W / 2
+        self.origin = None
         self.x += C.PEA_SPEED * dt
         if abs(self.target_y - self.y) > 0.5:
             self.y += (self.target_y - self.y) * min(1.0, dt * 11.0)
@@ -670,7 +762,7 @@ class Pea:
         for z in self.game.zombies:
             if z.dead or z.row != self.row or z.jumping or z.submerged:
                 continue
-            if z.x <= C.SCREEN_W + 12 and z.x - 28 <= self.x <= z.x + 34:
+            if z.x <= C.SCREEN_W + 12 and left <= z.x <= self.x + 28:
                 if target is None or z.x < target.x:
                     target = z
         if target is not None:

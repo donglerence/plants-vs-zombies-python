@@ -440,14 +440,79 @@ class GameTestCase(unittest.TestCase):
         self.assertEqual(mgr.progress, 0.0)
         self.assertEqual(mgr.wave_count, 0)
 
+    def test_garden_page_unlocks_and_preserves_selected_order(self):
+        g = self.g
+        g.cleared = 0
+        g.start("adventure")
+        g.toggle_card("sunflower")
+        g.on_mouse_down(ui.pick_buttons(g)["page"].center, 1)
+        g.on_mouse_down(ui.pick_rect(0).center, 1)
+        g.toggle_card("briar")
+        self.assertEqual(g.cards(), ["sunflower", "needle"])
+        g.draw()
+        g.on_key(pygame.K_TAB)
+        self.assertNotIn("needle", g.visible_cards)
+        g.begin_battle()
+        g.win()
+        g.start()
+        self.assertIn("briar", g.unlocked)
+        self.assertNotIn("frostbell", g.unlocked)
+
+    def test_point_blank_from_both_sides(self):
+        g = self.g
+        for key in (*C.GARDEN, "peashooter", "repeater", "snowpea", "threepeater", "chomper"):
+            for dx in (-32, -18, 0, 62):
+                with self.subTest(key=key, dx=dx):
+                    g.start("pool")
+                    g.toggle_card(key)
+                    g.begin_battle()
+                    row = 2 if key in C.WATER_PLANTS else 0
+                    self.assertTrue(self.plant(3, row, key))
+                    plant = g.grid[row][3]
+                    z = Zombie(g, "snorkel" if row else "normal", row)
+                    z.x = plant.cx + dx
+                    g.zombies.append(z)
+                    self.tick(1, fps=20)
+                    self.assertTrue(z.dead or z.hp < z.max_hp)
+                    if key in C.GARDEN:
+                        self.tick(11, fps=20)
+                        self.assertTrue(z.dead)
+                        self.assertFalse(plant.dead)
+
+    def test_garden_attack_patterns(self):
+        g = self.g
+        cases = {
+            "needle": [16, 0, 0, 0], "briar": [40, 40, 0, 0],
+            "frostbell": [32, 32, 0, 0], "ember": [65, 65, 0, 65],
+            "prism": [38, 38, 38, 0], "siphon": [42, 0, 0, 0],
+            "fan": [35, 0, 0, 35], "hammer": [170, 0, 0, 0],
+            "tide": [36, 0, 0, 36], "pearl": [55, 55, 55, 0],
+        }
+        for key, expected in cases.items():
+            with self.subTest(key=key):
+                self.battle("pool")
+                row = 2 if key in C.WATER_PLANTS else 0
+                self.assertTrue(self.plant(3, row, key))
+                p = g.grid[row][3]
+                p.hp -= 50
+                for lane, dx in [(row, 70), (row, 90), (row, 240), (row + 1, 120)]:
+                    z = Zombie(g, "snorkel" if row else "cone", lane)
+                    z.x = p.cx + dx
+                    g.zombies.append(z)
+                p.update(0.05)
+                self.assertEqual([z.max_hp - z.hp for z in g.zombies], expected)
+                self.assertEqual(p.hp, p.max_hp - (30 if key == "siphon" else 50))
+                self.assertEqual(g.zombies[0].slow > 0, key in ("tide", "frostbell"))
+                g.draw()
+
     def test_every_plant_can_be_planted_and_updated(self) -> None:
         g = self.g
         self.battle("pool")
-        for i, key in enumerate(C.PLANT_ORDER):
+        for key in C.PLANT_ORDER:
             if key in C.WATER_PLANTS:
                 self.assertTrue(self.plant(C.WATER_PLANTS.index(key), 2, key), key)
                 continue
-            # 其余十种植物依次种在陆地行，避免占用水面格子
+            i = C.LAND_PLANT_ORDER.index(key)
             self.assertTrue(self.plant(i % C.COLS, i // C.COLS, key), key)
         z = Zombie(g, "normal", 4)
         z.x = C.BOARD_X + 8 * C.CELL_W
@@ -615,7 +680,7 @@ class GameTestCase(unittest.TestCase):
     def test_pool_mode_has_water_lanes_lily_card_and_pool_cleaners(self) -> None:
         g = self.g
         self.battle("pool")
-        self.assertEqual(len(g.catalog), 13)
+        self.assertEqual(len(g.catalog), 23)
         self.assertEqual(len(g.cards()), 8)
         self.assertIn("lilypad", g.cards())
         self.assertTrue(g.is_water(2) and g.is_water(3))
@@ -625,7 +690,7 @@ class GameTestCase(unittest.TestCase):
         self.assertEqual(g.waves.wave_count, len(POOL_WAVES))
 
         self.battle("adventure")
-        self.assertEqual(len(g.catalog), 10)
+        self.assertEqual(len(g.catalog), 18)
         self.assertEqual(len(g.cards()), 6)
         self.assertNotIn("lilypad", g.cards())
 

@@ -65,3 +65,74 @@ for (const [mode, sun, seconds] of [["adventure", 200, 40], ["pool", 250, 45]]) 
     assert.equal(game.waves.queue.length, 0);
   });
 }
+
+const patterns = {
+  needle: [16, 0, 0, 0], briar: [40, 40, 0, 0], frostbell: [32, 32, 0, 0],
+  ember: [65, 65, 0, 65], prism: [38, 38, 38, 0], siphon: [42, 0, 0, 0],
+  fan: [35, 0, 0, 35], hammer: [170, 0, 0, 0],
+  tide: [36, 0, 0, 36], pearl: [55, 55, 55, 0],
+};
+
+function deploy(key) {
+  game.start("pool");
+  game.toggleCard(key);
+  game.beginBattle();
+  game.sun = 500;
+  game.selectSeed(key);
+  const row = ["tide", "pearl"].includes(key) ? 2 : 0;
+  assert.ok(game.tryPlant(3, row));
+  return game.grid[row][3];
+}
+
+function spawnAt(p, dx, row, kind) {
+  game.spawnZombie(kind);
+  const z = game.zombies.at(-1);
+  z.row = row;
+  z.water = game.isWater(row);
+  z.y = window.PVZArt.laneCenter(row) + 8;
+  z.x = p.cx + dx;
+  return z;
+}
+
+for (const [key, expected] of Object.entries(patterns)) {
+  test(key + " hit pattern, damage, healing and slow", () => {
+    const p = deploy(key);
+    p.hp -= 50;
+    for (const [dx, lane] of [[70,0], [90,0], [240,0], [120,1]]) {
+      spawnAt(p, dx, p.row + lane, p.row ? "snorkel" : "cone");
+    }
+    game.update(0.05);
+    assert.deepEqual(game.zombies.map(z => z.maxHp - z.hp), expected);
+    assert.equal(p.hp, p.maxHp - (key === "siphon" ? 30 : 50));
+    assert.equal(game.zombies[0].slow > 0, key === "tide" || key === "frostbell");
+    game.draw();
+  });
+}
+
+for (const key of [...Object.keys(patterns), "peashooter", "snowpea", "repeater", "threepeater", "chomper"]) {
+  test(key + " attacks at all biting offsets", () => {
+    for (const dx of [-32, -18, 0, 62]) {
+      const p = deploy(key);
+      const z = spawnAt(p, dx, p.row, p.row ? "snorkel" : "normal");
+      for (let i = 0; i < 20; i++) game.update(0.05);
+      assert.ok(z.dead || z.hp < z.maxHp, "blind spot at " + dx);
+      if (patterns[key]) {
+        for (let i = 0; i < 220; i++) game.update(0.05);
+        assert.ok(z.dead && !p.dead);
+      }
+    }
+  });
+}
+
+test("page switching keeps chosen cards and respects adventure progress", () => {
+  game.start("adventure");
+  game.onKeyDown("Digit1");
+  game.onKeyDown("Tab");
+  game.onKeyDown("Digit1");
+  game.onKeyDown("Digit2");
+  assert.deepEqual(game.cards(), ["sunflower", "needle"]);
+  game.beginBattle();
+  game.win();
+  game.start();
+  assert.ok(game.unlocked.includes("briar") && !game.unlocked.includes("frostbell"));
+});

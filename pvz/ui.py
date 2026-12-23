@@ -693,7 +693,7 @@ def draw_end(surf, game, victory: bool):
         else assets.tr("victory_sub" if victory else "defeat_sub")
     next_stage = victory and game.mode == "adventure" and game.stage < len(C.STAGE_WAVES)
     if game.reward:
-        sub = ("新植物已解锁  " if assets.LANG == "zh" else "Unlocked  ") + assets.plant_name(C.PLANTS[game.reward])
+        sub = ("新植物已解锁  " if assets.LANG == "zh" else "Unlocked  ") + assets.plant_name(C.PLANTS[game.reward]) + " + " + assets.plant_name(C.PLANTS[C.GARDEN[game.stage]])
     elif victory and game.mode == "adventure" and not next_stage:
         sub = "冒险通关，全部庭院植物已解锁！" if assets.LANG == "zh" else "Adventure complete! All lawn seeds unlocked."
     assets.draw_text(surf, sub, (well.centerx, well.y + 158), 18, (226, 234, 240))
@@ -736,7 +736,8 @@ def pick_buttons(game):
         "back": pygame.Rect(106, 608, 160, 60),
         "clear": pygame.Rect(286, 608, 146, 60),
         "recommend": pygame.Rect(452, 608, 218, 60),
-        "go": pygame.Rect(808, 602, 286, 70),
+        "page": pygame.Rect(690, 608, 166, 60),
+        "go": pygame.Rect(876, 602, 218, 70),
     }
     if game.mode == "adventure":
         if game.stage > 1:
@@ -759,6 +760,7 @@ def draw_picker(surf, game):
         info = f"本关 {game.waves.wave_count} 波" if zh else f"{game.waves.wave_count} waves"
         if game.stage > game.cleared and game.stage <= len(C.REWARDS):
             name = assets.plant_name(C.PLANTS[C.REWARDS[game.stage - 1]])
+            name += " + " + assets.plant_name(C.PLANTS[C.GARDEN[game.stage]])
             info += ("    首胜解锁  " if zh else "    Unlock  ") + name
     elif game.pool:
         info = "水路建议带上电光芦苇和贝壳藻" if zh else "Bring Spark Reed and Shellroot for water lanes"
@@ -775,7 +777,7 @@ def draw_picker(surf, game):
         else:
             assets.draw_text(surf, str(i + 1), r.center, 23, (100, 124, 111))
     hint = "点击卡片加入或移除，按选择顺序出战" if zh else "Click to add or remove. Pick order sets hotkeys."
-    for i, key in enumerate(game.catalog):
+    for i, key in enumerate(game.visible_cards):
         spec = C.PLANTS[key]
         r = pick_rect(i)
         locked = key not in game.unlocked
@@ -794,7 +796,7 @@ def draw_picker(surf, game):
         assets.draw_text(surf, assets.plant_name(spec), (r.centerx, r.y + 91), 16 if zh else 14, ink, bold=True)
         label = f"{spec.cost} " + ("阳光" if zh else "sun")
         if locked:
-            n = C.REWARDS.index(key) + 1
+            n = C.UNLOCK_STAGE[key]
             label = f"过第 {n} 关解锁" if zh else f"Clear stage {n}"
         if chosen:
             pygame.draw.circle(surf, (38, 104, 51), (r.right - 17, r.y + 17), 13)
@@ -816,6 +818,7 @@ def draw_picker(surf, game):
     assets.draw_text(surf, game.pick_hint or hint, (600, 563), 18, C.GOLD if game.pick_hint else C.WHITE)
     labels = {"back": ("返回", "Back"), "clear": ("清空 C", "Clear C"), "recommend": ("推荐阵容 A", "Auto pick A"),
               "go": ("开始战斗", "Start battle"), "prev": ("上一关", "Prev"), "next": ("下一关", "Next")}
+    labels["page"] = ("基础植物", "Base seeds") if game.garden_page else ("新植物", "New seeds")
     for action, r in pick_buttons(game).items():
         draw_button(surf, r, labels[action][0 if zh else 1], r.collidepoint(game.mouse_pos),
-                    size=24 if action == "go" else 18, tone="green" if action == "go" else "stone")
+                    size=24 if action == "go" else 18, tone="green" if action in ("go", "page") else "stone")
