@@ -60,7 +60,7 @@ class GameTestCase(unittest.TestCase):
         self.assertEqual(g.state, "choosing")
         self.assertEqual(g.capacity, 3)
         self.tick(23)
-        self.assertEqual(g.waves.timer, 20)
+        self.assertEqual(g.waves.timer, 40)
         g.on_key(pygame.K_RETURN)
         self.assertEqual(g.state, "choosing")
         g.toggle_card("mine")
@@ -643,12 +643,45 @@ class GameTestCase(unittest.TestCase):
         g.zombies.append(z)
         self.tick(0.2)
         self.assertTrue(z.submerged)
-        self.assertEqual(z.hp, z.max_hp - 32)
+        self.assertEqual(z.hp, z.max_hp - 50)
         z.x = g.grid[2][1].cx + 15
         self.tick(0.2)
         self.assertTrue(z.eating)
         self.assertLess(g.grid[2][1].hp, 3200)
         g.draw()
+
+    def test_water_attackers_can_fight_when_bitten_from_left(self):
+        g = self.g
+        for key, damage in (("shellroot", 25), ("sparkreed", 50)):
+            self.battle("pool")
+            self.assertTrue(self.plant(3, 2, key))
+            plant = g.grid[2][3]
+            z = Zombie(g, "snorkel", 2)
+            z.x = plant.cx - 18
+            g.zombies.append(z)
+            self.tick(0.1)
+            self.assertTrue(z.eating)
+            self.assertEqual(z.hp, z.max_hp - damage)
+            g.draw()
+            self.tick(12)
+            self.assertTrue(z.dead)
+            self.assertFalse(plant.dead)
+
+    def test_pool_opening_resources_and_limits(self):
+        g = self.g
+        self.assertEqual(g.sun, 200)
+        self.battle("pool")
+        self.assertEqual(g.sun, 250)
+        self.assertEqual(g.waves.timer, 45)
+        self.tick(44)
+        self.assertFalse(g.zombies)
+        self.assertLessEqual(g.sky_sun_timer, 5)
+        self.tick(2)
+        self.assertEqual(len(g.zombies), 1)
+        self.tick(14)
+        self.assertEqual(g.waves.index, 0)
+        self.assertEqual([len(w["zombies"]) for w in POOL_WAVES[:5]], [1, 2, 3, 4, 5])
+        self.assertEqual([w["limit"] for w in POOL_WAVES[:5]], [1, 1, 2, 2, 3])
 
     def test_pool_land_specialists_stay_on_land(self):
         g = self.g
@@ -660,7 +693,7 @@ class GameTestCase(unittest.TestCase):
     def test_adventure_opening_limits_and_rest(self):
         g = self.g
         waves = g.waves
-        waves.update(19, g)
+        waves.update(39, g)
         self.assertEqual(waves.index, -1)
         waves.update(1, g)
         for index, limit in enumerate((1, 1, 2, 2, 3)):
@@ -676,7 +709,7 @@ class GameTestCase(unittest.TestCase):
                 waves.update(10, g)
                 self.assertEqual(len(g.live_zombies()), 1)
             g.zombies.clear()
-            waves.update(7, g)
+            waves.update(11, g)
             self.assertEqual(waves.index, index)
             waves.update(1, g)
 

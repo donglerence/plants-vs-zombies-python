@@ -66,8 +66,8 @@
     chomper:     { key: "chomper",     name: "大嘴花",   desc: "一口吞下整只僵尸，咀嚼时脆弱",     cost: 150, cd: 8,  hp: 300,  belt: 2 },
     threepeater: { key: "threepeater", name: "三线射手", desc: "同时在三条路线上发射豌豆",         cost: 325, cd: 8,  hp: 300,  fire: 1.5, dmg: 20, burst: 1, belt: 1 },
     jalapeno:    { key: "jalapeno",    name: "火爆辣椒", desc: "化作烈焰摧毁整条路线上的僵尸",     cost: 125, cd: 35, hp: 300,  belt: 3 },
-    sparkreed:   { key: "sparkreed", name: "电光芦苇", desc: "水面直种，电击前方最近的敌人，包括潜水目标", cost: 125, cd: 8, hp: 300, belt: 0, damage: 32, interval: 1.5 },
-    shellroot:   { key: "shellroot", name: "贝壳藻", desc: "水面直种，坚硬的贝壳阻挡水路敌人", cost: 50, cd: 16, hp: 3200, belt: 0 },
+    sparkreed:   { key: "sparkreed", name: "电光芦苇", desc: "水面直种，电击前方最近的敌人，包括潜水目标", cost: 100, cd: 6, hp: 400, belt: 0, damage: 50, interval: 1 },
+    shellroot:   { key: "shellroot", name: "贝壳藻", desc: "水面直种，挡住敌人并每秒反击近身目标", cost: 50, cd: 16, hp: 3200, belt: 0, damage: 25, interval: 1 },
     lilypad:     { key: "lilypad",     name: "睡莲",     desc: "只能种在泳池水面，用来承托其它植物", cost: 25,  cd: 7.5, hp: 300,  belt: 0 },
   };
 
@@ -104,10 +104,10 @@
 
   const ADVENTURE_WAVES = [
     { zombies: ["normal"], limit: 1, gap: 8 },
-    { zombies: rep("normal", 2), limit: 1, gap: 7 },
-    { zombies: rep("normal", 3), limit: 2, gap: 6 },
-    { zombies: [...rep("normal", 3), "cone"], limit: 2, gap: 5 },
-    { zombies: [...rep("normal", 3), "cone", "flag"], flag: true, limit: 3, gap: 4 },
+    { zombies: rep("normal", 2), limit: 1, gap: 9 },
+    { zombies: rep("normal", 3), limit: 2, gap: 8 },
+    { zombies: [...rep("normal", 3), "cone"], limit: 2, gap: 7 },
+    { zombies: [...rep("normal", 3), "cone", "flag"], flag: true, limit: 3, gap: 6 },
     { zombies: [...rep("normal", 3), ...rep("cone", 2), "pole"], limit: 4, gap: 3.5 },
     { zombies: [...rep("normal", 2), ...rep("paper", 2), "bucket", ...rep("cone", 2)], limit: 5, gap: 3 },
     { zombies: [...rep("normal", 4), ...rep("pole", 3), ...rep("bucket", 2)] },
@@ -129,13 +129,13 @@
   ];
 
   const POOL_WAVES = [
-    { zombies: rep("normal", 2) },
-    { zombies: [...rep("normal", 2), ...rep("snorkel", 2)] },
-    { zombies: [...rep("cone", 2), ...rep("normal", 2), ...rep("snorkel", 2)] },
-    { zombies: [...rep("pole", 2), ...rep("bucket", 2), ...rep("snorkel", 2)] },
-    { zombies: [...rep("normal", 4), ...rep("cone", 2), ...rep("snorkel", 3), "flag"], flag: true },
-    { zombies: [...rep("paper", 2), ...rep("bucket", 3), ...rep("snorkel", 3)] },
-    { zombies: [...rep("pole", 3), ...rep("paper", 2), ...rep("cone", 3), ...rep("snorkel", 3)] },
+    { zombies: ["normal"], limit: 1, gap: 10 },
+    { zombies: ["normal", "snorkel"], limit: 1, gap: 9 },
+    { zombies: ["normal", "cone", "snorkel"], limit: 2, gap: 8 },
+    { zombies: ["normal", "cone", "pole", "snorkel"], limit: 2, gap: 7 },
+    { zombies: ["normal", "cone", "snorkel", "snorkel", "flag"], flag: true, limit: 3, gap: 6 },
+    { zombies: [...rep("paper", 2), ...rep("bucket", 3), ...rep("snorkel", 3)], limit: 4, gap: 4 },
+    { zombies: [...rep("pole", 3), ...rep("paper", 2), ...rep("cone", 3), ...rep("snorkel", 3)], limit: 5, gap: 3.5 },
     { zombies: [...rep("bucket", 3), ...rep("paper", 2), ...rep("snorkel", 3), "giant", "flag"], flag: true },
     { zombies: ["giant", ...rep("bucket", 3), ...rep("pole", 3), ...rep("snorkel", 4), ...rep("cone", 3)] },
     { zombies: [...rep("giant", 2), ...rep("bucket", 4), ...rep("paper", 3), ...rep("snorkel", 5), ...rep("pole", 3), ...rep("normal", 5), "flag"], flag: true },
@@ -228,7 +228,7 @@
       this.table = mode === "conveyor" ? CONVEYOR_WAVES : (mode === "pool" ? POOL_WAVES : ADVENTURE_WAVES.slice(0, waveCount));
       this.index = -1;
       this.snorkelAnnounced = false;
-      this.timer = mode === "conveyor" ? 6.0 : (mode === "adventure" ? 20 : 14);
+      this.timer = ({conveyor: 6, adventure: 40, pool: 45})[mode] ?? 14;
       this.queue = [];
       this.spawnTimer = 0;
       this.rest = 0;
@@ -245,6 +245,9 @@
           if (w.flag) this.flagMarks.push(acc / this.total);
         }
       }
+    }
+    get opening() {
+      return (this.mode === "adventure" || this.mode === "pool") && this.index < 5;
     }
     get waveNumber() { return Math.max(1, this.index + 1); }
     get waveCount() { return this.endless ? 0 : this.table.length; }
@@ -285,7 +288,7 @@
         if (game.liveZombies().length === 0) this.finished = true;
         return;
       }
-      if (this.mode === "adventure" && this.index < 5) {
+      if (this.opening) {
         if (game.liveZombies().length) return;
       } else if (game.liveZombies().length === 0 && this.rest > 3.2) this.rest = 3.2;
       this.rest -= dt;
@@ -297,7 +300,7 @@
       this.queue = shuffle(this._wave(this.index).zombies.slice());
       this.currentSize = Math.max(1, this.queue.length);
       this.spawnTimer = 0.25;
-      this.rest = 8.0;
+      this.rest = this.opening ? 12 : 8;
       if (this._wave(this.index).flag) {
         const last = !this.endless && this.index === this.table.length - 1;
         game.announce(last ? "最后一波！死守防线！" : "一大波僵尸正在接近！", last ? "#ff8060" : "#ffc460");
@@ -366,7 +369,7 @@
     resetRound() {
       const conv = this.mode === "conveyor";
       this.pool = this.mode === "pool";
-      this.sun = conv ? 0 : START_SUN;
+      this.sun = ({conveyor: 0, adventure: 200, pool: 250})[this.mode] ?? START_SUN;
       this.food = 0;
       this.score = 0;
       this.newRecord = false;
@@ -374,6 +377,7 @@
       this.lilyGrid = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
       this.plants = [];
       this.lilies = [];
+      this.bolts = [];
       this.zombies = [];
       this.peas = [];
       this.suns = [];
@@ -460,7 +464,7 @@
       }
       this.state = "playing";
       const prompt = this.mode === "conveyor" ? "传送带已启动！拾取卡包部署防线！"
-        : (this.mode === "pool" ? "电光芦苇可打潜水目标，贝壳藻能挡路！" : "准备种植植物！");
+        : (this.mode === "pool" ? "芦苇远程电击，贝壳藻近身反击，睡莲承托植物" : "准备种植植物！");
       this.announce(prompt, "#e4f0ce");
       this.audio.play("plant", 0.6);
     }
@@ -503,7 +507,7 @@
       return {
         kind: spec.key, spec, col, row, cx, cy,
         maxHp: spec.hp, hp: spec.hp, t: rand(0, 3), flash: 0, dead: false, boost: 0, sparkle: 0,
-        timer: spec.key === "sparkreed" ? 0 : (spec.sunInt ? spec.sunInt * 0.55 : rand(0.15, 0.55)),
+        timer: spec.interval ? 0 : (spec.sunInt ? spec.sunInt * 0.55 : rand(0.15, 0.55)),
         pending: 0, pendingShots: 0,
         fuse: spec.key === "cherrybomb" ? 1.1 : (spec.key === "jalapeno" ? 0.9 : 0),
         arm: 0, armed: false, chew: 0,
@@ -1000,7 +1004,7 @@
       } else {
         this.skySunTimer -= dt;
         if (this.skySunTimer <= 0) {
-          this.skySunTimer = rand(6.5, 9.5);
+          this.skySunTimer = this.waves.opening ? rand(4, 5) : rand(6.5, 9.5);
           const x = rand(BOARD_X + 34, BOARD_RIGHT - 34);
           this.suns.push({
             x, y: HUD_H + 8, targetY: rand(BOARD_Y + 70, BOARD_BOTTOM - 40), value: SUN_VALUE,
@@ -1055,7 +1059,39 @@
       this.audio.play("shoot", 0.5);
     }
 
+    _waterAttack(p, dt) {
+      p.timer -= dt;
+      if (p.timer > 0) return;
+      const reed = p.kind === "sparkreed";
+      const reach = reed ? SCREEN_W - 8 : p.cx + CELL_W * 0.8;
+      // Include the full tile: a biting enemy can already be left of center.
+      let target = null;
+      for (const z of this.zombies) {
+        if (z.dead || z.row !== p.row || z.x < p.cx - CELL_W / 2 || z.x > reach) continue;
+        if (!target || z.x < target.x) target = z;
+      }
+      if (!target) return;
+      p.timer = p.spec.interval / (reed && p.boost > 0 ? 3 : 1);
+      const color = reed ? "#78faff" : "#ffbcf1";
+      const y = target.y + (target.submerged ? 20 : -12);
+      if (reed) {
+        const points = [];
+        for (let i = 0; i <= 12; i++) {
+          const t = i / 12;
+          const jitter = i === 0 || i === 12 ? 0 : (i % 2 ? -6 : 6);
+          points.push([p.cx + (target.x - p.cx) * t, (p.cy - 23) * (1 - t) + y * t + jitter]);
+        }
+        this.bolts.push({points, life: 0.22});
+      }
+      this.burst(target.x, y, 10, color, 95, 4);
+      this.addText("-" + p.spec.damage, target.x, y - 24, color, 22, 0.65, -40);
+      this.damageZombie(target, p.spec.damage);
+      this.audio.play(reed ? "shoot" : "hit", 0.45);
+    }
+
     _updatePlants(dt) {
+      for (const bolt of this.bolts) bolt.life -= dt;
+      if (this.bolts.length) this.bolts = this.bolts.filter(b => b.life > 0);
       for (const p of this.lilies.concat(this.plants)) {
         p.t += dt;
         if (p.flash > 0) p.flash = Math.max(0, p.flash - dt * 4);
@@ -1076,22 +1112,8 @@
         if (p.kind === "sunflower") {
           p.timer -= dt;
           if (p.timer <= 0) { p.timer = p.spec.sunInt; this.spawnSunFromPlant(p); }
-        } else if (p.kind === "sparkreed") {
-          p.timer -= dt;
-          if (p.timer > 0) continue;
-          let target = null;
-          for (const z of this.zombies) {
-            if (!z.dead && z.row === p.row && z.x > p.cx - 16 && z.x <= SCREEN_W - 8 &&
-                (!target || z.x < target.x)) target = z;
-          }
-          if (!target) continue;
-          p.timer = p.spec.interval / (p.boost > 0 ? 3 : 1);
-          this.damageZombie(target, p.spec.damage);
-          for (let i = 1; i <= 12; i++) {
-            const x = p.cx + (target.x - p.cx) * i / 12;
-            this.burst(x, p.cy + 19 + (i % 2 ? -4 : 4), 2, "#91f9ff", 32, 3);
-          }
-          this.audio.play("shoot", 0.45);
+        } else if (p.kind === "sparkreed" || p.kind === "shellroot") {
+          this._waterAttack(p, dt);
         } else if (p.spec.fire) {
           if (p.pendingShots > 0) {
             p.pending -= dt;
@@ -1432,6 +1454,11 @@
         }
       }
 
+      for (const bolt of this.bolts) {
+        A.drawPolyline(ctx, bolt.points, "#0874ba", 8);
+        A.drawPolyline(ctx, bolt.points, "#8cffff", 5);
+        A.drawPolyline(ctx, bolt.points, "white", 2);
+      }
       // 火爆辣椒全行烈焰
       for (const f of this.fires) {
         const baseY = A.laneCenter(f.row) + 38;

@@ -89,9 +89,8 @@ class Game:
         return self.pool and row in C.WATER_ROWS
 
     def reset_round(self) -> None:
-        conveyor = self.mode == "conveyor"
         self.pool = self.mode == "pool"
-        self.sun = 0 if conveyor else C.START_SUN
+        self.sun = {"conveyor": 0, "adventure": 200, "pool": 250}.get(self.mode, C.START_SUN)
         self.food = 0
         self.score = 0
         self.elapsed = 0.0
@@ -799,7 +798,7 @@ class Game:
         else:
             self.sky_sun_timer -= dt
             if self.sky_sun_timer <= 0:
-                self.sky_sun_timer = random.uniform(*C.SUN_FALL_INTERVAL)
+                self.sky_sun_timer = random.uniform(4, 5) if self.waves.opening else random.uniform(*C.SUN_FALL_INTERVAL)
                 x = random.uniform(C.BOARD_X + 30, C.BOARD_RIGHT - 30)
                 target = random.uniform(C.BOARD_Y + 70, C.BOARD_BOTTOM - 40)
                 self.suns.append(Sun(x, C.HUD_H + 8, target))

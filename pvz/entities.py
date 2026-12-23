@@ -404,32 +404,59 @@ class WallNut(Plant):
         self.game.burst(self.cx, self.cy, 12, (150, 255, 170), spread=100)
 
 
-class Shellroot(WallNut):
-    kind = "shellroot"
-
-
-class SparkReed(Plant):
-    kind = "sparkreed"
-
+class WaterAttacker(Plant):
     def __init__(self, game, col, row):
         super().__init__(game, col, row)
         self.timer = 0.0
+        self.bolt = []
+        self.bolt_time = 0.0
 
     def update(self, dt):
         super().update(dt)
+        self.bolt_time -= dt
         self.timer -= dt
-        if self.timer > 0:
+        if self.dead or self.timer > 0:
             return
+        reed = self.kind == "sparkreed"
+        reach = C.SCREEN_W - 8 if reed else self.cx + C.CELL_W * 0.8
+        # Include the whole tile, even if the enemy is already biting from the left.
         target = min((z for z in self.game.zombies if z.row == self.row and not z.dead
-                      and self.cx - 16 < z.x <= C.SCREEN_W - 8), key=lambda z: z.x, default=None)
+                      and self.cx - C.CELL_W / 2 <= z.x <= reach), key=lambda z: z.x, default=None)
         if target is None:
             return
-        self.timer = self.spec.fire_interval / (3 if self.boost > 0 else 1)
+        self.timer = self.spec.fire_interval / (3 if reed and self.boost > 0 else 1)
+        color = (120, 250, 255) if reed else (255, 188, 241)
+        y = target.y + (20 if target.submerged else -12)
+        if reed:
+            self.bolt_time = 0.22
+            self.bolt = []
+            for i in range(13):
+                t = i / 12
+                jitter = 0 if i in (0, 12) else (-6 if i % 2 else 6)
+                self.bolt.append((self.cx + (target.x - self.cx) * t, (self.cy - 23) * (1 - t) + y * t + jitter))
+        self.game.burst(target.x, y, 10, color, spread=95, size=4)
+        self.game.texts.append(FloatingText(f"-{self.spec.damage}", target.x, y - 24, color, 22, 0.65, -40))
         target.take_damage(self.spec.damage)
-        for i in range(1, 13):
-            x = self.cx + (target.x - self.cx) * i / 12
-            self.game.burst(x, self.cy + 19 + (-1)**i * 4, 2, (145, 249, 255), spread=32, size=3)
-        self.game.audio.play("shoot", 0.45)
+        self.game.audio.play("shoot" if reed else "hit", 0.45)
+
+
+class Shellroot(WaterAttacker):
+    kind = "shellroot"
+
+    def feed(self):
+        super().feed()
+        self.hp = self.max_hp * 1.5
+        self.game.burst(self.cx, self.cy, 12, (150, 255, 170), spread=100)
+
+
+class SparkReed(WaterAttacker):
+    kind = "sparkreed"
+
+    def draw(self, surf):
+        super().draw(surf)
+        if self.bolt_time > 0:
+            for color, width in (((8, 116, 186), 8), ((140, 255, 255), 5), (C.WHITE, 2)):
+                pygame.draw.lines(surf, color, False, self.bolt, width)
 
 
 class CherryBomb(Plant):

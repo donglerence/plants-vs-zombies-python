@@ -176,12 +176,12 @@ PLANTS: dict[str, PlantSpec] = {
     "sparkreed": PlantSpec(
         "sparkreed", "电光芦苇", "Spark Reed", "直接种在水面，电击前方最近的敌人，包括潜水目标",
         "Plant on water to zap the nearest enemy ahead, even underwater",
-        cost=125, cooldown=8, hp=300, fire_interval=1.5, damage=32,
+        cost=100, cooldown=6, hp=400, fire_interval=1, damage=50,
     ),
     "shellroot": PlantSpec(
-        "shellroot", "贝壳藻", "Shellroot", "直接种在水面，坚硬的贝壳阻挡水路敌人",
-        "Plant on water to block enemies with a tough shell",
-        cost=50, cooldown=16, hp=3200,
+        "shellroot", "贝壳藻", "Shellroot", "水面直种，挡住敌人并每秒反击近身目标",
+        "Blocks enemies and hits nearby swimmers every second",
+        cost=50, cooldown=16, hp=3200, fire_interval=1, damage=25,
     ),
     "lilypad": PlantSpec(
         "lilypad", "睡莲", "Lily Pad", "只能种在泳池水面，用来承托其它植物", "Floats on pool water to support other plants",
@@ -261,7 +261,7 @@ TEXTS: dict[str, tuple[str, str]] = {
     "mode_endless_desc": ("尸潮逐波强化\n挑战最高纪录", "Relentless waves\nBeat your best record"),
     "mode_conveyor_desc": ("无需阳光\n传送带随机发卡", "No sun needed\nRandom seed packets"),
     "mode_pool_desc": ("后院泳池夜战\n睡莲渡水 · 潜水僵尸", "Backyard pool\nLily Pads · Snorkel Zombies"),
-    "pool_prep": ("电光芦苇可打潜水目标，贝壳藻能挡路！", "Spark Reeds hit divers. Shellroots block swimmers!"),
+    "pool_prep": ("芦苇远程电击，贝壳藻近身反击，睡莲承托植物", "Spark Reeds hit divers. Shellroots fight back!"),
     "snorkel_wave": ("潜水来袭！用电光芦苇，或等它浮出水面", "Use Spark Reeds or wait for divers to surface"),
     "best": ("最高纪录：第 {wave} 波 · {score} 分", "Best: Wave {wave} · {score} pts"),
     "wave_endless": ("无尽 · 第 {n} 波", "Endless · Wave {n}"),
