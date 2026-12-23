@@ -48,11 +48,12 @@
   const JUMP_TIME = 0.8;
   const JUMP_DIST = CELL_W * 1.25;
 
+  const WATER_PLANTS = ["lilypad", "sparkreed", "shellroot"];
   const PLANT_ORDER = [
     "sunflower", "peashooter", "wallnut", "snowpea", "repeater",
-    "cherrybomb", "mine", "chomper", "threepeater", "jalapeno", "lilypad",
+    "cherrybomb", "mine", "chomper", "threepeater", "jalapeno", ...WATER_PLANTS,
   ];
-  const LAND_PLANT_ORDER = PLANT_ORDER.filter((k) => k !== "lilypad");
+  const LAND_PLANT_ORDER = PLANT_ORDER.filter((k) => !WATER_PLANTS.includes(k));
 
   const PLANTS = {
     sunflower:   { key: "sunflower",   name: "向日葵",   desc: "持续生产额外的阳光",               cost: 50,  cd: 7,  hp: 300,  sunInt: 10, sunAmt: 25, belt: 0 },
@@ -65,8 +66,28 @@
     chomper:     { key: "chomper",     name: "大嘴花",   desc: "一口吞下整只僵尸，咀嚼时脆弱",     cost: 150, cd: 8,  hp: 300,  belt: 2 },
     threepeater: { key: "threepeater", name: "三线射手", desc: "同时在三条路线上发射豌豆",         cost: 325, cd: 8,  hp: 300,  fire: 1.5, dmg: 20, burst: 1, belt: 1 },
     jalapeno:    { key: "jalapeno",    name: "火爆辣椒", desc: "化作烈焰摧毁整条路线上的僵尸",     cost: 125, cd: 35, hp: 300,  belt: 3 },
+    sparkreed:   { key: "sparkreed", name: "电光芦苇", desc: "水面直种，电击前方最近的敌人，包括潜水目标", cost: 125, cd: 8, hp: 300, belt: 0, damage: 32, interval: 1.5 },
+    shellroot:   { key: "shellroot", name: "贝壳藻", desc: "水面直种，坚硬的贝壳阻挡水路敌人", cost: 50, cd: 16, hp: 3200, belt: 0 },
     lilypad:     { key: "lilypad",     name: "睡莲",     desc: "只能种在泳池水面，用来承托其它植物", cost: 25,  cd: 7.5, hp: 300,  belt: 0 },
   };
+
+  const REWARDS = ["mine", "snowpea", "cherrybomb", "repeater", "chomper", "threepeater", "jalapeno"];
+  const STAGE_WAVES = [2, 3, 4, 5, 6, 7, 9, 12];
+  const POOL_PICKS = ["sunflower", "peashooter", "wallnut", "lilypad", "sparkreed", "shellroot", "snowpea", "cherrybomb"];
+  const SEED_KEYS = ["Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8","Digit9","Digit0","Minus","Equal","KeyB"];
+  const pickRect = i => ({x:104 + i % 7 * 144, y:236 + Math.floor(i / 7) * 148, w:128, h:136});
+  const slotRect = (i, cap) => ({x:605 - cap * 52 + i * 104, y:132, w:94, h:82});
+  function pickButtons(game) {
+    const buttons = {
+      back: {x:106,y:608,w:160,h:60,label:"返回"}, clear: {x:286,y:608,w:146,h:60,label:"清空 C"},
+      recommend: {x:452,y:608,w:218,h:60,label:"推荐阵容 A"}, go: {x:808,y:602,w:286,h:70,label:"开始战斗"}
+    };
+    if (game.mode === "adventure") {
+      if (game.stage > 1) buttons.prev = {x:105,y:145,w:124,h:50,label:"上一关"};
+      if (game.stage < game.latestStage) buttons.next = {x:971,y:145,w:124,h:50,label:"下一关"};
+    }
+    return buttons;
+  }
 
   const ZOMBIES = {
     normal: { key: "normal", hp: 200,  speed: 20, score: 10 },
@@ -82,13 +103,13 @@
   function rep(k, n) { return Array.from({ length: n }, () => k); }
 
   const ADVENTURE_WAVES = [
-    { zombies: rep("normal", 2) },
-    { zombies: rep("normal", 3) },
-    { zombies: [...rep("normal", 2), ...rep("cone", 2)] },
-    { zombies: [...rep("normal", 3), ...rep("cone", 2), "pole"] },
-    { zombies: [...rep("normal", 4), ...rep("cone", 2), ...rep("paper", 2), "flag"], flag: true },
-    { zombies: [...rep("pole", 2), ...rep("cone", 2), ...rep("bucket", 2)] },
-    { zombies: [...rep("paper", 3), ...rep("bucket", 2), ...rep("cone", 2)] },
+    { zombies: ["normal"], limit: 1, gap: 8 },
+    { zombies: rep("normal", 2), limit: 1, gap: 7 },
+    { zombies: rep("normal", 3), limit: 2, gap: 6 },
+    { zombies: [...rep("normal", 3), "cone"], limit: 2, gap: 5 },
+    { zombies: [...rep("normal", 3), "cone", "flag"], flag: true, limit: 3, gap: 4 },
+    { zombies: [...rep("normal", 3), ...rep("cone", 2), "pole"], limit: 4, gap: 3.5 },
+    { zombies: [...rep("normal", 2), ...rep("paper", 2), "bucket", ...rep("cone", 2)], limit: 5, gap: 3 },
     { zombies: [...rep("normal", 4), ...rep("pole", 3), ...rep("bucket", 2)] },
     { zombies: [...rep("paper", 3), ...rep("bucket", 3), ...rep("pole", 3), "flag"], flag: true },
     { zombies: [...rep("cone", 3), ...rep("bucket", 4), ...rep("paper", 3), ...rep("pole", 2)] },
@@ -150,7 +171,7 @@
   const TRAY_RECT = { x: 12, y: 6, w: 916, h: 108 };
   const SUN_PANEL = { x: 20, y: 14, w: 88, h: 92 };
   const SEED_W = 74, SEED_H = 92, SEED_Y = 14, SEED_X0 = 118, SEED_GAP = 6;
-  const COMPACT_SEED_W = 68, COMPACT_SEED_GAP = 4;
+  const COMPACT_SEED_W = 58, COMPACT_SEED_GAP = 4;
   const FOOD_PANEL = { x: 936, y: 8, w: 74, h: 104 };
   const SHOVEL_RECT = { x: 1018, y: 8, w: 74, h: 104 };
   const TOP_MENU_BTN = { x: 1100, y: 10, w: 88, h: 42 };
@@ -158,7 +179,7 @@
   const PROGRESS_RECT = { x: 888, y: 724, w: 288, h: 22 };
 
   const MODE_BUTTONS = {
-    adventure: { x: 126, y: 330, w: 222, h: 216, title: "1. 冒险模式", desc: "12 波庭院攻防\n十种经典植物" },
+    adventure: { x: 126, y: 330, w: 222, h: 216, title: "1. 冒险模式", desc: "8 关庭院冒险\n闯关解锁植物" },
     endless:   { x: 368, y: 316, w: 222, h: 230, title: "2. 无尽生存", desc: "尸潮逐波强化\n挑战最高纪录" },
     conveyor:  { x: 610, y: 330, w: 222, h: 216, title: "3. 传送带关卡", desc: "无需阳光\n传送带随机发卡" },
     pool:      { x: 852, y: 330, w: 222, h: 216, title: "4. 泳池关卡", desc: "后院泳池夜战\n睡莲渡水 · 潜水僵尸" },
@@ -201,13 +222,13 @@
   }
 
   class WaveManager {
-    constructor(mode) {
+    constructor(mode, waveCount = ADVENTURE_WAVES.length) {
       this.mode = mode;
       this.endless = mode === "endless";
-      this.table = mode === "conveyor" ? CONVEYOR_WAVES : (mode === "pool" ? POOL_WAVES : ADVENTURE_WAVES);
+      this.table = mode === "conveyor" ? CONVEYOR_WAVES : (mode === "pool" ? POOL_WAVES : ADVENTURE_WAVES.slice(0, waveCount));
       this.index = -1;
       this.snorkelAnnounced = false;
-      this.timer = mode === "conveyor" ? 6.0 : 14.0;
+      this.timer = mode === "conveyor" ? 6.0 : (mode === "adventure" ? 20 : 14);
       this.queue = [];
       this.spawnTimer = 0;
       this.rest = 0;
@@ -241,6 +262,16 @@
         return;
       }
       if (this.queue.length) {
+        const wave = this._wave(this.index);
+        if (wave.limit) {
+          this.spawnTimer = Math.max(0, this.spawnTimer - dt);
+          if (!this.spawnTimer && game.liveZombies().length < wave.limit) {
+            game.spawnZombie(this.queue.shift());
+            this.spawned++;
+            this.spawnTimer = wave.gap;
+          }
+          return;
+        }
         this.spawnTimer -= dt;
         while (this.queue.length && this.spawnTimer <= 0) {
           game.spawnZombie(this.queue.shift());
@@ -254,7 +285,9 @@
         if (game.liveZombies().length === 0) this.finished = true;
         return;
       }
-      if (game.liveZombies().length === 0 && this.rest > 3.2) this.rest = 3.2;
+      if (this.mode === "adventure" && this.index < 5) {
+        if (game.liveZombies().length) return;
+      } else if (game.liveZombies().length === 0 && this.rest > 3.2) this.rest = 3.2;
       this.rest -= dt;
       if (this.rest <= 0) this._beginWave(game);
     }
@@ -274,7 +307,7 @@
         game.audio.play("wave", 0.85);
       } else if (this.queue.includes("snorkel") && !this.snorkelAnnounced) {
         this.snorkelAnnounced = true;
-        game.announce("潜水僵尸来袭！浮出水面啃食时才可被攻击", "#8cdaff");
+        game.announce("潜水来袭！用电光芦苇，或等它浮出水面", "#8cdaff");
         game.audio.play("wave", 0.6);
       } else {
         game.audio.play("wave", 0.2);
@@ -298,6 +331,11 @@
       this.mode = "adventure";
       this.state = "menu";
       this.save = this._loadSave();
+      if (!this.save || typeof this.save !== "object" || Array.isArray(this.save)) this.save = {};
+      this.cleared = Number.isInteger(this.save.cleared) ? Math.min(STAGE_WAVES.length, Math.max(0, this.save.cleared)) : 0;
+      this.stage = this.latestStage;
+      this.deck = [];
+      this.reward = null;
       this.newRecord = false;
       this.resetRound();
     }
@@ -346,7 +384,8 @@
       this.mowers = Array.from({ length: ROWS }, (_, row) => ({
         row, pool: this.isWater(row), x: MOWER_X, y: A.laneCenter(row) + 30, state: "idle", t: 0,
       }));
-      this.waves = new WaveManager(this.mode);
+      this.waves = new WaveManager(this.mode, STAGE_WAVES[this.stage - 1]);
+      this.enemies = [...new Set(this.waves.table.flatMap(w => w.zombies))];
       this.cooldowns = {};
       for (const k of PLANT_ORDER) this.cooldowns[k] = 0;
       this.belt = [];
@@ -366,16 +405,62 @@
       this.recentGiantRows = [];
     }
 
+    get latestStage() { return Math.min(this.cleared + 1, STAGE_WAVES.length); }
+    get catalog() { return this.pool ? PLANT_ORDER : LAND_PLANT_ORDER; }
+    get unlocked() {
+      return this.mode === "adventure" ? [...LAND_PLANT_ORDER.slice(0, 3), ...REWARDS.slice(0, this.cleared)] : this.catalog;
+    }
+    get capacity() { return Math.min(this.unlocked.length, this.pool ? 8 : 6); }
+
     start(mode) {
-      if (mode) this.mode = mode;
+      if (mode) {
+        this.mode = mode;
+        this.stage = this.latestStage;
+        this.deck = [];
+      } else if (this.state === "won" && this.mode === "adventure") {
+        this.stage = Math.min(this.stage + 1, this.latestStage);
+      }
+      this.reward = null;
       this.resetRound();
-      if (this.mode === "conveyor") {
+      this.pickHint = "";
+      if (this.mode === "conveyor") this.beginBattle();
+      else this.state = "choosing";
+    }
+    toggleCard(key) {
+      if (this.state !== "choosing" || !this.catalog.includes(key)) return;
+      this.pickHint = "";
+      if (this.deck.includes(key)) this.deck.splice(this.deck.indexOf(key), 1);
+      else if (!this.unlocked.includes(key)) this.pickHint = "通过冒险第 " + (REWARDS.indexOf(key) + 1) + " 关解锁";
+      else if (this.deck.length >= this.capacity) this.pickHint = "卡槽已满，点击已选植物移除";
+      else this.deck.push(key);
+    }
+    pickAction(action) {
+      if (this.state !== "choosing") return;
+      this.pickHint = "";
+      if (action === "back") this.toMenu();
+      else if (action === "clear") this.deck = [];
+      else if (action === "recommend") {
+        let seeds = this.pool ? POOL_PICKS : this.unlocked;
+        if (this.mode === "adventure") seeds = [...seeds.slice(0, 3), ...seeds.slice(3).reverse()];
+        this.deck = seeds.slice(0, this.capacity);
+      }
+      else if (action === "go") this.beginBattle();
+      else if (this.mode === "adventure" && (action === "prev" || action === "next")) {
+        this.stage = Math.max(1, Math.min(this.latestStage, this.stage + (action === "next" ? 1 : -1)));
+        this.resetRound();
+      }
+    }
+    beginBattle() {
+      if (this.mode !== "conveyor") {
+        if (this.state !== "choosing") return;
+        if (!this.deck.length) { this.pickHint = "请先选择植物"; return; }
+      } else {
         this.belt.push("peashooter");
         for (let i = 0; i < 2; i++) this.belt.push(this._rollBelt());
       }
       this.state = "playing";
       const prompt = this.mode === "conveyor" ? "传送带已启动！拾取卡包部署防线！"
-        : (this.mode === "pool" ? "泳池关卡！先用睡莲铺出水面防线！" : "准备种植植物！");
+        : (this.mode === "pool" ? "电光芦苇可打潜水目标，贝壳藻能挡路！" : "准备种植植物！");
       this.announce(prompt, "#e4f0ce");
       this.audio.play("plant", 0.6);
     }
@@ -388,7 +473,7 @@
 
     cards() {
       if (this.mode === "conveyor") return this.belt;
-      return this.mode === "pool" ? PLANT_ORDER : LAND_PLANT_ORDER;
+      return this.deck;
     }
     _rollBelt() {
       const keys = PLANT_ORDER.filter((k) => PLANTS[k].belt > 0);
@@ -397,6 +482,7 @@
     deselect() { this.selected = null; this.selectedSlot = null; this.dragging = false; }
 
     selectSeed(key, drag = false, slot = null) {
+      if (this.state !== "playing" || !this.cards().includes(key)) return;
       if (this.selected === key && this.selectedSlot === slot) { this.deselect(); return; }
       if (this.mode !== "conveyor" && PLANTS[key]) {
         const spec = PLANTS[key];
@@ -417,7 +503,7 @@
       return {
         kind: spec.key, spec, col, row, cx, cy,
         maxHp: spec.hp, hp: spec.hp, t: rand(0, 3), flash: 0, dead: false, boost: 0, sparkle: 0,
-        timer: spec.sunInt ? spec.sunInt * 0.55 : rand(0.15, 0.55),
+        timer: spec.key === "sparkreed" ? 0 : (spec.sunInt ? spec.sunInt * 0.55 : rand(0.15, 0.55)),
         pending: 0, pendingShots: 0,
         fuse: spec.key === "cherrybomb" ? 1.1 : (spec.key === "jalapeno" ? 0.9 : 0),
         arm: 0, armed: false, chew: 0,
@@ -425,10 +511,10 @@
     }
 
     canPlace(col, row) {
-      if (!PLANTS[this.selected]) return false;
+      if (this.state !== "playing" || !this.cards().includes(this.selected)) return false;
       const spec = PLANTS[this.selected];
       const water = this.isWater(row);
-      if (spec.key === "lilypad") {
+      if (WATER_PLANTS.includes(spec.key)) {
         if (!water || this.lilyGrid[row][col] || this.grid[row][col]) return false;
       } else if (water) {
         if (this.grid[row][col] || !this.lilyGrid[row][col]) return false;
@@ -440,12 +526,12 @@
     }
 
     tryPlant(col, row) {
-      if (!PLANTS[this.selected]) return false;
+      if (this.state !== "playing" || !this.cards().includes(this.selected)) return false;
       const spec = PLANTS[this.selected];
       const belt = this.mode === "conveyor";
       const water = this.isWater(row);
-      if (spec.key === "lilypad") {
-        if (!water) { this.toast("睡莲只能种在泳池水面上"); this.audio.play("error", 0.5); return false; }
+      if (WATER_PLANTS.includes(spec.key)) {
+        if (!water) { this.toast("水生植物只能种在泳池水面上"); this.audio.play("error", 0.5); return false; }
         if (this.lilyGrid[row][col] || this.grid[row][col]) { this.toast("这格已经种了植物"); this.audio.play("error", 0.5); return false; }
       } else if (water) {
         if (this.grid[row][col]) { this.toast("这格已经种了植物"); this.audio.play("error", 0.5); return false; }
@@ -514,7 +600,7 @@
       if (p.kind === "sunflower") {
         p.boost = 1.2;
         for (let i = 0; i < 3; i++) this.spawnSunFromPlant(p);
-      } else if (p.kind === "wallnut") {
+      } else if (p.kind === "wallnut" || p.kind === "shellroot") {
         p.hp = p.maxHp * 1.5;
       } else if (p.kind === "cherrybomb" || p.kind === "jalapeno") {
         p.fuse = Math.min(p.fuse, 0.05);
@@ -608,12 +694,13 @@
         const poolRows = water.length ? water : WATER_ROWS;
         row = poolRows[Math.floor(Math.random() * poolRows.length)];
       } else {
-        let choices = [0, 1, 2, 3, 4].filter((r) => !avoid.has(r));
+        const lanes = [0, 1, 2, 3, 4].filter(r => !this.isWater(r) || ["normal", "cone", "bucket"].includes(kind));
+        let choices = lanes.filter((r) => !avoid.has(r));
         if (!choices.length && kind === "giant") {
           const lastG = this.recentGiantRows.slice(-1);
-          choices = [0, 1, 2, 3, 4].filter((r) => !lastG.includes(r));
+          choices = lanes.filter((r) => !lastG.includes(r));
         }
-        row = choices.length ? choices[Math.floor(Math.random() * choices.length)] : Math.floor(Math.random() * 5);
+        row = choices.length ? choices[Math.floor(Math.random() * choices.length)] : lanes[Math.floor(Math.random() * lanes.length)];
       }
       this.recentRows.push(row);
       if (kind === "giant") this.recentGiantRows.push(row);
@@ -749,6 +836,12 @@
     win() {
       if (this.state !== "playing") return;
       this.state = "won"; this.audio.play("win", 1.0);
+      if (this.mode === "adventure" && this.stage > this.cleared) {
+        this.cleared = this.stage;
+        this.save.cleared = this.stage;
+        this.reward = REWARDS[this.stage - 1] || null;
+        this._writeSave();
+      }
     }
 
     // ---------------- 输入处理（兼容触屏与鼠标） ----------------
@@ -756,6 +849,16 @@
       this.audio.unlock();
       this.mouse = { x, y };
 
+      if (this.state === "choosing") {
+        if (button !== 0) return;
+        for (const [action, r] of Object.entries(pickButtons(this))) {
+          if (inRect(x, y, r)) { this.pickAction(action); return; }
+        }
+        const card = this.catalog.find((key, i) => inRect(x, y, pickRect(i)));
+        const slot = this.deck.find((key, i) => inRect(x, y, slotRect(i, this.capacity)));
+        if (card || slot) this.toggleCard(card || slot);
+        return;
+      }
       if (this.state === "menu") {
         if (button === 0) {
           for (const [mode, rect] of Object.entries(MODE_BUTTONS)) {
@@ -846,6 +949,13 @@
         else if (code === "Digit4") this.start("pool");
         return;
       }
+      if (this.state === "choosing") {
+        const action = {Escape:"back", KeyQ:"back", Enter:"go", Space:"go", KeyA:"recommend", KeyC:"clear",
+                        ArrowLeft:"prev", ArrowRight:"next"}[code];
+        if (action) this.pickAction(action);
+        else this.toggleCard(this.catalog[SEED_KEYS.indexOf(code)]);
+        return;
+      }
       if (code === "KeyR") { this.start(); return; }
       if (code === "KeyQ") { this.toMenu(); return; }
       if (this.state === "won" || this.state === "lost") {
@@ -861,8 +971,7 @@
       }
       if (this.state !== "playing") return;
       if (code === "KeyF") { this.selectFood(); return; }
-      const keys = ["Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8","Digit9","Digit0","Minus"];
-      const idx = keys.indexOf(code);
+      const idx = SEED_KEYS.indexOf(code);
       if (idx >= 0 && idx < this.cards().length) this.selectSeed(this.cards()[idx], false, idx);
     }
 
@@ -874,7 +983,7 @@
       if (this.announceTimer > 0) this.announceTimer = Math.max(0, this.announceTimer - dt);
 
       if (this.state === "menu") { this.menuTime += dt; return; }
-      if (this.state === "paused") return;
+      if (this.state === "paused" || this.state === "choosing") return;
       if (this.state === "won" || this.state === "lost") { this._updateEffects(dt); return; }
 
       for (const k of PLANT_ORDER) {
@@ -967,6 +1076,22 @@
         if (p.kind === "sunflower") {
           p.timer -= dt;
           if (p.timer <= 0) { p.timer = p.spec.sunInt; this.spawnSunFromPlant(p); }
+        } else if (p.kind === "sparkreed") {
+          p.timer -= dt;
+          if (p.timer > 0) continue;
+          let target = null;
+          for (const z of this.zombies) {
+            if (!z.dead && z.row === p.row && z.x > p.cx - 16 && z.x <= SCREEN_W - 8 &&
+                (!target || z.x < target.x)) target = z;
+          }
+          if (!target) continue;
+          p.timer = p.spec.interval / (p.boost > 0 ? 3 : 1);
+          this.damageZombie(target, p.spec.damage);
+          for (let i = 1; i <= 12; i++) {
+            const x = p.cx + (target.x - p.cx) * i / 12;
+            this.burst(x, p.cy + 19 + (i % 2 ? -4 : 4), 2, "#91f9ff", 32, 3);
+          }
+          this.audio.play("shoot", 0.45);
         } else if (p.spec.fire) {
           if (p.pendingShots > 0) {
             p.pending -= dt;
@@ -1226,6 +1351,9 @@
       }
       if (this.state === "menu") {
         this._drawMenu(ctx);
+      } else if (this.state === "choosing") {
+        ctx.drawImage(this._currentBg(), 0, 0);
+        this._drawPicker(ctx);
       } else {
         ctx.drawImage(this._currentBg(), 0, 0);
         this._drawWorld(ctx);
@@ -1434,7 +1562,7 @@
         const ic = A.getPlantIcon(key);
         const iw = Math.min(64, r.w - 8);
         ctx.drawImage(ic, r.x + r.w * 0.5 - iw / 2, ry + 4 + (r.h - 27 - iw) / 2, iw, iw);
-        drawText(ctx, i === 9 ? "0" : (i === 10 ? "-" : String(i + 1)), r.x + 8, ry + 13, 11, "rgb(48,72,38)", "left", true);
+        drawText(ctx, "1234567890-=B"[i], r.x + 8, ry + 13, 11, "rgb(48,72,38)", "left", true);
 
         const py = ry + r.h - 22;
         A.fillRR(ctx, r.x + 4, py, r.w - 8, 18, 4, affordable ? "rgb(248,240,210)" : "rgb(186,178,156)", "rgb(96,76,46)", 1);
@@ -1551,6 +1679,59 @@
       }
     }
 
+    _drawPicker(ctx) {
+      drawStoneDialog(ctx, {x:60,y:58,w:1080,h:646});
+      const adv = this.mode === "adventure";
+      const title = adv ? "冒险模式   " + this.stage + " / " + STAGE_WAVES.length : (this.pool ? "泳池关卡" : "无尽生存");
+      drawText(ctx, title + "    选择植物   " + this.deck.length + " / " + this.capacity, 600, 64, 23, "#ffda62", "center", true);
+      let info = this.pool ? "水路建议带上电光芦苇和贝壳藻" : "无尽生存，兼顾产阳、输出和防御";
+      if (adv) {
+        info = "本关 " + this.waves.waveCount + " 波";
+        if (this.stage > this.cleared && REWARDS[this.stage - 1]) info += "    首胜解锁  " + PLANTS[REWARDS[this.stage - 1]].name;
+      }
+      drawText(ctx, info, 600, 110, 17, "#cce9ad", "center", true);
+      for (let i = 0; i < this.capacity; i++) {
+        const r = slotRect(i, this.capacity);
+        A.fillRR(ctx, r.x,r.y,r.w,r.h,10,"#172221","#749163",2);
+        if (this.deck[i]) ctx.drawImage(A.getPlantIcon(this.deck[i]),r.x+8,r.y+2,78,78);
+        else drawText(ctx,String(i+1),r.x+47,r.y+41,23,"#647c6f");
+      }
+      let hint = "点击卡片加入或移除，按选择顺序出战";
+      this.catalog.forEach((key,i) => {
+        const spec = PLANTS[key], r = pickRect(i), x = r.x + 64, y = r.y;
+        const locked = !this.unlocked.includes(key), slot = this.deck.indexOf(key);
+        const hover = inRect(this.mouse.x,this.mouse.y,r);
+        const bg = locked ? "#48525d" : slot >= 0 ? "#bae887" : "#f5e5bc";
+        const ink = locked ? "#d8e0ea" : "#2d3019";
+        A.fillRR(ctx,r.x,y,r.w,r.h,10,bg,hover ? "#ffda62" : slot >= 0 ? "#51ab4e" : "#5f5341",3);
+        ctx.save();
+        if (locked) ctx.globalAlpha = 0.4;
+        ctx.drawImage(A.getPlantIcon(key),x-44,y,88,88);
+        ctx.restore();
+        drawText(ctx,"1234567890-=B"[i],r.x+13,y+15,13,ink,"center",true);
+        drawText(ctx,spec.name,x,y+91,16,ink,"center",true);
+        const label = locked ? "过第 " + (REWARDS.indexOf(key)+1) + " 关解锁" : spec.cost + " 阳光";
+        drawText(ctx,label,x,y+116,14,ink);
+        if (slot >= 0) {
+          A.fillRR(ctx,r.x+98,y+4,26,26,13,"#266833");
+          drawText(ctx,String(slot+1),r.x+111,y+17,15,"white","center",true);
+        }
+        if (hover) hint = spec.desc;
+      });
+      if (!this.pool) {
+        A.fillRR(ctx,536,384,560,136,10,"#1f262e");
+        drawText(ctx,adv ? "本关敌人" : "可能来袭",606,452,17,"#d9dcbe","center",true);
+        this.enemies.forEach((kind,i) => {
+          const x = 872 + (2 * i - this.enemies.length + 1) * 31;
+          A.drawZombie(ctx,x,kind === "giant" ? 475 : 458,kind,this.time,false,false,0,1,false,false);
+        });
+      }
+      drawText(ctx,this.pickHint || hint,600,563,18,this.pickHint ? "#ffda62" : "white");
+      for (const [action,r] of Object.entries(pickButtons(this))) {
+        drawButton(ctx,r,r.label,inRect(this.mouse.x,this.mouse.y,r),action === "go" ? 24 : 18,action === "go" ? "green" : "stone");
+      }
+    }
+
     _drawMenu(ctx) {
       ctx.drawImage(this.menuBg, 0, 0);
       const t = this.menuTime;
@@ -1594,13 +1775,17 @@
       const { header, well } = drawStoneDialog(ctx, box);
       drawText(ctx, victory ? "胜利凯旋" : "防线失守", header.x + header.w * 0.5, header.y + header.h * 0.5, 22,
         victory ? "rgb(255,214,92)" : "rgb(255,138,122)", "center", true, 3, "rgb(36,20,8)");
-      if (victory) A.drawSun(ctx, well.x + well.w * 0.5, well.y + 52, this.time, 22);
+      if (this.reward) ctx.drawImage(A.getPlantIcon(this.reward), 562, well.y + 14, 76, 76);
+      else if (victory) A.drawSun(ctx, well.x + well.w * 0.5, well.y + 52, this.time, 22);
       else A.drawZombieHead(ctx, well.x + well.w * 0.5, well.y + 52, 22);
 
       drawText(ctx, victory ? "关卡胜利！" : "僵尸吃掉了你的脑子！", well.x + well.w * 0.5, well.y + 112, 36,
         victory ? "rgb(255,214,92)" : "rgb(255,122,104)", "center", true, 5, "rgb(24,16,14)");
-      const sub = this.waves.endless ? `你在尸潮中坚守了 ${Math.max(0, this.waves.index)} 波`
+      let sub = this.waves.endless ? `你在尸潮中坚守了 ${Math.max(0, this.waves.index)} 波`
         : (victory ? "你成功守住了庭院，僵尸大军溃不成军！" : "防线失守了，重整旗鼓再来一局吧。");
+      const next = victory && this.mode === "adventure" && this.stage < STAGE_WAVES.length;
+      if (this.reward) sub = "新植物已解锁  " + PLANTS[this.reward].name;
+      else if (victory && this.mode === "adventure" && !next) sub = "冒险通关，全部庭院植物已解锁！";
       drawText(ctx, sub, well.x + well.w * 0.5, well.y + 158, 18, "rgb(226,234,240)", "center");
 
       const sx = well.x + 56, sy = well.y + 186, sw = well.w - 112;
@@ -1612,7 +1797,7 @@
       } else {
         drawText(ctx, `第 ${this.waves.waveNumber} / ${this.waves.waveCount} 波`, sx + sw * 0.5, sy + 54, 16, "rgb(176,192,204)", "center");
       }
-      drawButton(ctx, RESTART_BTN, "再玩一次", inRect(this.mouse.x, this.mouse.y, RESTART_BTN), 22, "green");
+      drawButton(ctx, RESTART_BTN, next ? "下一关" : "再玩一次", inRect(this.mouse.x, this.mouse.y, RESTART_BTN), 22, "green");
       drawButton(ctx, MENU_BTN, "返回主菜单", inRect(this.mouse.x, this.mouse.y, MENU_BTN), 22, "stone");
     }
   }
@@ -1812,7 +1997,7 @@
   });
   window.addEventListener("keydown", (e) => {
     if (["Space", "ArrowUp", "ArrowDown"].includes(e.code)) e.preventDefault();
-    game.onKeyDown(e.code);
+    if (!e.repeat) game.onKeyDown(e.code);
   });
 
   // 微信内防止双指缩放和下拉回弹

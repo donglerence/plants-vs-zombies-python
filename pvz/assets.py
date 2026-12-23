@@ -515,11 +515,13 @@ def draw_plant(surf, kind: str, cx: float, cy: float, t: float = 0.0,
 
 
 def _plant_body(surf, kind, cx, cy, t, hp_ratio, flash, shadow, aux):
-    if shadow and kind != "lilypad":
+    if shadow and kind not in C.WATER_PLANTS:
         rx = 31 if kind in ("wallnut", "cherrybomb", "threepeater") else 27
         _ground_shadow(surf, cx, cy + 43, rx, 8.5)
     if kind == "lilypad":
         _draw_lilypad(surf, cx, cy, t, flash)
+    elif kind in ("sparkreed", "shellroot"):
+        _draw_aquatic(surf, kind, cx, cy, t, flash)
     elif kind == "sunflower":
         _draw_sunflower(surf, cx, cy, t, flash)
     elif kind == "peashooter":
@@ -1061,6 +1063,31 @@ def _draw_jalapeno(surf, cx, cy, t, flash):
         _pd.polygon(surf, C.WHITE, [(bx + tx - 2, by + 2.5), (bx + tx + 2, by + 2.5), (bx + tx, by + 7)])
 
 
+def _draw_aquatic(surf, kind, x, y, t, flash):
+    y += math.sin(t * 3) * 2
+    _draw_water_wake(surf, x, y + 27, 35, 8)
+    for side in (-1, 1):
+        _shaded_oval(surf, x + side * 15, y + 17, 20, 9, (49, 196, 139), (14, 99, 95),
+                     (144, 247, 161), (13, 62, 69), angle=side * -0.45, flash=flash)
+    reed = kind == "sparkreed"
+    if reed:
+        _pd.line(surf, (30, 120, 97), (x, y + 24), (x, y - 12), 9)
+        _pd.polygon(surf, (255, 231, 86), [(x + 7, y - 43), (x - 11, y - 25), (x, y - 25),
+                                           (x - 4, y - 13), (x + 13, y - 32), (x + 4, y - 32)])
+        _shaded_oval(surf, x, y - 6, 18, 17, (67, 211, 241), (27, 109, 183),
+                     (187, 255, 255), (14, 68, 98), flash=flash)
+    else:
+        for i in (-2, 2, -1, 1, 0):
+            _shaded_oval(surf, x + i * 10, y - 6 + i * i * 3, 12, 24, (200, 147, 246),
+                         (104, 66, 166), (255, 227, 252), (69, 44, 114), angle=i * 0.36, flash=flash)
+        _shaded_oval(surf, x, y + 12, 25, 14, (255, 193, 150), (179, 90, 100),
+                     (255, 241, 201), (89, 52, 97), flash=flash)
+    for side in (-1, 1):
+        eye_y = y + (-5 if reed else 11)
+        _pd.circle(surf, (28, 30, 67), (x + side * 7, eye_y), 3.6)
+        _pd.circle(surf, C.WHITE, (x + side * 7 + 1, eye_y - 1), 1.3)
+
+
 def _draw_lilypad(surf, cx, cy, t, flash):
     """泳池睡莲：漂浮的大荷叶 + V 形缺口与叶脉 + 水波涟漪 + 含苞粉莲。"""
     bob = math.sin(t * 1.9) * 1.4
@@ -1250,8 +1277,14 @@ def _zombie_body(surf, x, y, kind, t, eating, slow, flash, raged, pole, jump, sm
     pal = _zombie_palette(kind, slow, raged, flash)
 
     air = min(1.0, -jump / 46.0) if jump < 0 else 0.0
-    if ducky:
-        _draw_water_wake(surf, x - 2, ground + 1)
+    afloat = ducky or kind == "snorkel"
+    if afloat:
+        y += 2 + 2.4 * math.sin(t * 3)
+        _draw_water_wake(surf, x + 2, y + 24, 34 + 3 * math.sin(t * 4), 7)
+        if not eating:
+            for i in range(3):
+                phase = (t * 1.5 + i / 3) % 1
+                _pd.circle(surf, (211, 248, 255), (x + 21 + phase * 28, y + 23 + i * 3), 3 - phase * 2)
     else:
         _ground_shadow(surf, x - 2, ground + 1, max(12, 26 - air * 9), max(4, 7.5 - air * 2.5))
 
@@ -1259,21 +1292,22 @@ def _zombie_body(surf, x, y, kind, t, eating, slow, flash, raged, pole, jump, sm
     running = kind == "pole" and pole and not eating
     speed = 9.2 if eating else (8.4 if running else (9.8 if raged else 4.8))
     swing = math.sin(t * speed)
-    bob = abs(math.sin(t * speed)) * -2.2
+    bob = 0 if afloat else abs(math.sin(t * speed)) * -2.2
     hunch = -3.5 if not running else -6.0
 
     feet_y = y + 40
     hip_x, hip_y = x + 2, y + 15 + bob
 
-    # 1. 后腿与后脚
-    p_back = -swing * 0.85 if not air else -0.6
-    bk_knee = (hip_x - 4 + p_back * 5, y + 27 - air * 4)
-    bk_foot = (hip_x - 7 + p_back * 9, feet_y - 2 - air * 6)
-    _shaded_capsule(surf, (hip_x - 3, hip_y), bk_knee, 5.0, 4.4,
-                    pal["pants_d"], pal["pants_o"], pal["pants"], pal["pants_o"])
-    _shaded_capsule(surf, bk_knee, bk_foot, 4.2, 3.6,
-                    pal["pants_d"], pal["pants_o"], pal["pants"], pal["pants_o"])
-    _draw_shoe(surf, bk_foot[0], bk_foot[1], pal, kind, flash)
+    if not afloat:
+        # 1. 后腿与后脚
+        p_back = -swing * 0.85 if not air else -0.6
+        bk_knee = (hip_x - 4 + p_back * 5, y + 27 - air * 4)
+        bk_foot = (hip_x - 7 + p_back * 9, feet_y - 2 - air * 6)
+        _shaded_capsule(surf, (hip_x - 3, hip_y), bk_knee, 5.0, 4.4,
+                        pal["pants_d"], pal["pants_o"], pal["pants"], pal["pants_o"])
+        _shaded_capsule(surf, bk_knee, bk_foot, 4.2, 3.6,
+                        pal["pants_d"], pal["pants_o"], pal["pants"], pal["pants_o"])
+        _draw_shoe(surf, bk_foot[0], bk_foot[1], pal, kind, flash)
 
     # 2. 后侧手臂（伸向前方）
     reach = math.sin(t * speed * 1.9) * 4.0 if eating else math.sin(t * speed) * 1.8
@@ -1286,19 +1320,20 @@ def _zombie_body(surf, x, y, kind, t, eating, slow, flash, raged, pole, jump, sm
                     pal["skin_d"], pal["skin_o"], pal["skin"], pal["skin_o"])
     _draw_zombie_hand(surf, hd_back[0], hd_back[1], pal, 0.88)
 
-    # 3. 前腿与前脚（带膝盖破洞）
-    p_front = swing if not air else 0.65
-    fr_knee = (hip_x + 4 + p_front * 5, y + 27 - air * 4)
-    fr_foot = (hip_x + 6 + p_front * 9, feet_y - 1 - air * 6)
-    _shaded_capsule(surf, (hip_x + 3, hip_y), fr_knee, 5.4, 4.7,
-                    pal["pants"], pal["pants_d"], pal["pants_l"], pal["pants_o"])
-    _shaded_capsule(surf, fr_knee, fr_foot, 4.5, 3.9,
-                    pal["pants"], pal["pants_d"], pal["pants_l"], pal["pants_o"])
-    if kind != "pole":
-        _pd.circle(surf, pal["skin_d"], (fr_knee[0] - 1.5, fr_knee[1]), 2.4)
-    else:
-        _pd.line(surf, C.WHITE, (fr_knee[0], fr_knee[1] + 2), (fr_foot[0], fr_foot[1] - 3), 2.2)
-    _draw_shoe(surf, fr_foot[0], fr_foot[1], pal, kind, flash)
+    if not afloat:
+        # 3. 前腿与前脚（带膝盖破洞）
+        p_front = swing if not air else 0.65
+        fr_knee = (hip_x + 4 + p_front * 5, y + 27 - air * 4)
+        fr_foot = (hip_x + 6 + p_front * 9, feet_y - 1 - air * 6)
+        _shaded_capsule(surf, (hip_x + 3, hip_y), fr_knee, 5.4, 4.7,
+                        pal["pants"], pal["pants_d"], pal["pants_l"], pal["pants_o"])
+        _shaded_capsule(surf, fr_knee, fr_foot, 4.5, 3.9,
+                        pal["pants"], pal["pants_d"], pal["pants_l"], pal["pants_o"])
+        if kind != "pole":
+            _pd.circle(surf, pal["skin_d"], (fr_knee[0] - 1.5, fr_knee[1]), 2.4)
+        else:
+            _pd.line(surf, C.WHITE, (fr_knee[0], fr_knee[1] + 2), (fr_foot[0], fr_foot[1] - 3), 2.2)
+        _draw_shoe(surf, fr_foot[0], fr_foot[1], pal, kind, flash)
 
     # 4. 佝偻躯干：原版破烂褐西装 + 白衬衫领 + 飘动红领带
     tx, ty = x + hunch * 0.35, y + 2 + bob
@@ -1338,9 +1373,11 @@ def _zombie_body(surf, x, y, kind, t, eating, slow, flash, raged, pole, jump, sm
             _pd.polygon(surf, _with_flash((204, 42, 38), flash),
                         [(px + 0.4, py) for px, py in tie])
 
-    if ducky:
+    if kind == "snorkel":
+        _draw_water_wake(surf, x, y + 19, 24, 5)
+    elif ducky:
         # 原版泳池鸭子救生圈：明黄充气圆环 + 小黄鸭头
-        _shaded_oval(surf, tx, ty + 16, 20, 7.5, (250, 204, 62), (190, 132, 20), (255, 238, 140),
+        _shaded_oval(surf, tx, ty + 16, 26, 9, (250, 204, 62), (190, 132, 20), (255, 238, 140),
                      (92, 58, 12), flash=flash, spec=False, outline_w=1.8)
         _shaded_oval(surf, tx - 20, ty + 11, 6.2, 5.6, (255, 220, 84), (204, 144, 22), (255, 246, 168),
                      (92, 58, 12), flash=flash, spec=False, outline_w=1.4)

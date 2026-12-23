@@ -21,8 +21,9 @@ from .level import MODES, WaveManager
 SAVE_PATH = Path(os.environ.get("PVZ_SAVE_PATH", Path.home() / ".fat_fish_pvz.json"))
 
 # 数字键 1~9、0 对应前十张卡片
-_NUMBER_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5,
-                pygame.K_6, pygame.K_7, pygame.K_8, pygame.K_9, pygame.K_0)
+_SEED_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5,
+                pygame.K_6, pygame.K_7, pygame.K_8, pygame.K_9, pygame.K_0,
+                pygame.K_MINUS, pygame.K_EQUALS, pygame.K_b)
 
 
 class Game:
@@ -46,6 +47,11 @@ class Game:
         self.menu_time = 0.0
         self.save = self._load_save()
         self.mode = "adventure"
+        cleared = self.save.get("cleared", 0)
+        self.cleared = min(len(C.STAGE_WAVES), max(0, cleared)) if type(cleared) is int else 0
+        self.stage = self.latest_stage
+        self.deck = []
+        self.reward = None
         self.new_record = False
 
         self.reset_round()
@@ -102,7 +108,9 @@ class Game:
         self.corpses = []
         self.fires = []
         self.mowers = [LawnMower(self, row, pool=self.is_water(row)) for row in range(C.ROWS)]
-        self.waves = WaveManager(self.mode)
+        count = C.STAGE_WAVES[self.stage - 1] if self.mode == "adventure" else None
+        self.waves = WaveManager(self.mode, count)
+        self.enemies = list(dict.fromkeys(z for wave in self.waves.table for z in wave["zombies"]))
         self.cooldowns = {key: 0.0 for key in C.PLANT_ORDER}
         self.belt: list[str] = []
         self.belt_timer = 1.0
@@ -121,11 +129,80 @@ class Game:
         self.recent_rows: list[int] = []
         self.recent_giant_rows: list[int] = []
 
+    @property
+    def latest_stage(self):
+        return min(self.cleared + 1, len(C.STAGE_WAVES))
+
+    @property
+    def catalog(self):
+        return C.PLANT_ORDER if self.pool else C.LAND_PLANT_ORDER
+
+    @property
+    def unlocked(self):
+        if self.mode == "adventure":
+            return C.LAND_PLANT_ORDER[:3] + C.REWARDS[:self.cleared]
+        return self.catalog
+
+    @property
+    def capacity(self):
+        return min(len(self.unlocked), 8 if self.pool else 6)
+
     def start(self, mode: str | None = None) -> None:
         if mode in MODES:
             self.mode = mode
+            self.stage = self.latest_stage
+            self.deck = []
+        elif self.state == "won" and self.mode == "adventure":
+            self.stage = min(self.stage + 1, self.latest_stage)
+        self.reward = None
         self.reset_round()
-        if self.mode == "conveyor":
+        if self.mode != "conveyor":
+            self.state = "choosing"
+            self.pick_hint = ""
+            return
+        self.begin_battle()
+
+    def toggle_card(self, key):
+        if self.state != "choosing" or key not in self.catalog:
+            return
+        self.pick_hint = ""
+        if key in self.deck:
+            self.deck.remove(key)
+        elif key not in self.unlocked:
+            n = C.REWARDS.index(key) + 1
+            self.pick_hint = f"通过冒险第 {n} 关解锁" if assets.LANG == "zh" else f"Clear stage {n} to unlock"
+        elif len(self.deck) >= self.capacity:
+            self.pick_hint = "卡槽已满，点击已选植物移除" if assets.LANG == "zh" else "Full. Click a chosen seed to remove it."
+        else:
+            self.deck.append(key)
+
+    def pick_action(self, action):
+        if self.state != "choosing":
+            return
+        self.pick_hint = ""
+        if action == "back":
+            self.to_menu()
+        elif action == "clear":
+            self.deck.clear()
+        elif action == "recommend":
+            seeds = C.POOL_RECOMMENDED if self.pool else self.unlocked
+            if self.mode == "adventure":
+                seeds = seeds[:3] + seeds[3:][::-1]
+            self.deck = list(seeds[:self.capacity])
+        elif action == "go":
+            self.begin_battle()
+        elif action in ("prev", "next") and self.mode == "adventure":
+            self.stage = max(1, min(self.latest_stage, self.stage + (1 if action == "next" else -1)))
+            self.reset_round()
+
+    def begin_battle(self):
+        if self.mode != "conveyor":
+            if self.state != "choosing":
+                return
+            if not self.deck:
+                self.pick_hint = "请先选择植物" if assets.LANG == "zh" else "Choose a plant first"
+                return
+        else:
             # 开局保底发 1 张豌豆射手，避免纯防御卡开局卡死
             self.belt.append("peashooter")
             for _ in range(2):
@@ -157,12 +234,7 @@ class Game:
 
     # ---------------- 卡片 ----------------
     def cards(self) -> list[str]:
-        """当前种子栏里的卡片：泳池关卡额外解锁睡莲，传送带模式使用传送带上的卡。"""
-        if self.mode == "conveyor":
-            return list(self.belt)
-        if self.mode == "pool":
-            return list(C.PLANT_ORDER)
-        return list(C.LAND_PLANT_ORDER)
+        return list(self.belt if self.mode == "conveyor" else self.deck)
 
     def _roll_belt(self) -> str:
         keys = [k for k in C.PLANT_ORDER if C.PLANTS[k].belt_weight > 0]
@@ -205,6 +277,16 @@ class Game:
                 self.start("pool")
             return
 
+        if self.state == "choosing":
+            actions = {pygame.K_ESCAPE: "back", pygame.K_q: "back", pygame.K_RETURN: "go",
+                       pygame.K_KP_ENTER: "go", pygame.K_SPACE: "go", pygame.K_c: "clear",
+                       pygame.K_a: "recommend", pygame.K_LEFT: "prev", pygame.K_RIGHT: "next"}
+            if key in actions:
+                self.pick_action(actions[key])
+            elif key in _SEED_KEYS and _SEED_KEYS.index(key) < len(self.catalog):
+                self.toggle_card(self.catalog[_SEED_KEYS.index(key)])
+            return
+
         if key == pygame.K_r:
             self.start()
             return
@@ -242,8 +324,8 @@ class Game:
 
         if key == pygame.K_f:
             self.select_food()
-        elif key in _NUMBER_KEYS or key == pygame.K_MINUS:
-            index = 10 if key == pygame.K_MINUS else _NUMBER_KEYS.index(key)
+        elif key in _SEED_KEYS:
+            index = _SEED_KEYS.index(key)
             cards = self.cards()
             if index < len(cards):
                 self.select_seed(cards[index], slot=index)
@@ -254,6 +336,21 @@ class Game:
         self.dragging = False
 
     def on_mouse_down(self, pos, button: int) -> None:
+        if self.state == "choosing":
+            if button == 1:
+                for action, rect in ui.pick_buttons(self).items():
+                    if rect.collidepoint(pos):
+                        self.pick_action(action)
+                        return
+                for i, key in enumerate(self.catalog):
+                    if ui.pick_rect(i).collidepoint(pos):
+                        self.toggle_card(key)
+                        return
+                for i, key in enumerate(self.deck):
+                    if ui.slot_rect(i, self.capacity).collidepoint(pos):
+                        self.toggle_card(key)
+                        return
+            return
         if self.state == "menu":
             if button == 1:
                 for mode, rect in ui.MODE_BUTTONS.items():
@@ -348,6 +445,8 @@ class Game:
 
     # ---------------- 种植 ----------------
     def select_seed(self, key: str, drag: bool = False, slot: int | None = None) -> None:
+        if self.state != "playing" or key not in self.cards():
+            return
         if self.selected == key and self.selected_slot == slot:
             self.deselect()
             return
@@ -378,11 +477,11 @@ class Game:
             self.toast(assets.tr("hint_food"))
 
     def can_place(self, col: int, row: int) -> bool:
-        if self.selected not in C.PLANTS:
+        if self.state != "playing" or self.selected not in self.cards():
             return False
         spec = C.PLANTS[self.selected]
         water = self.is_water(row)
-        if spec.key == "lilypad":
+        if spec.key in C.WATER_PLANTS:
             if not water or self.lily_grid[row][col] is not None or self.grid[row][col] is not None:
                 return False
         elif water:
@@ -395,12 +494,12 @@ class Game:
         return self.sun >= spec.cost and self.cooldowns[spec.key] <= 0
 
     def try_plant(self, col: int, row: int) -> bool:
-        if self.selected not in C.PLANTS:
+        if self.state != "playing" or self.selected not in self.cards():
             return False
         spec = C.PLANTS[self.selected]
         belt = self.mode == "conveyor"
         water = self.is_water(row)
-        if spec.key == "lilypad":
+        if spec.key in C.WATER_PLANTS:
             if not water:
                 self.toast(assets.tr("hint_lily_only"))
                 self.audio.play("error", 0.5)
@@ -534,10 +633,12 @@ class Game:
             water = [r for r in C.WATER_ROWS if r not in avoid]
             row = random.choice(water or list(C.WATER_ROWS))
         else:
-            choices = [r for r in range(C.ROWS) if r not in avoid]
+            lanes = [r for r in range(C.ROWS)
+                     if not self.is_water(r) or kind in ("normal", "cone", "bucket")]
+            choices = [r for r in lanes if r not in avoid]
             if not choices and kind == "giant":
-                choices = [r for r in range(C.ROWS) if r not in self.recent_giant_rows[-1:]]
-            row = random.choice(choices or list(range(C.ROWS)))
+                choices = [r for r in lanes if r not in self.recent_giant_rows[-1:]]
+            row = random.choice(choices or lanes)
         self.recent_rows.append(row)
         if kind == "giant":
             self.recent_giant_rows.append(row)
@@ -654,6 +755,12 @@ class Game:
         if self.state != "playing":
             return
         self.state = "won"
+        if self.mode == "adventure" and self.stage > self.cleared:
+            self.cleared = self.stage
+            self.save["cleared"] = self.cleared
+            if self.stage <= len(C.REWARDS):
+                self.reward = C.REWARDS[self.stage - 1]
+            self._write_save()
         self.audio.play("win", 1.0)
 
     # ---------------- 更新 ----------------
@@ -668,7 +775,7 @@ class Game:
             self.menu_time += dt
             return
 
-        if self.state in ("paused",):
+        if self.state in ("paused", "choosing"):
             return
 
         if self.state in ("won", "lost"):
@@ -765,6 +872,8 @@ class Game:
         self.screen.blit(self._current_background(), (0, 0))
         if self.state == "menu":
             ui.draw_menu(self.screen, self)
+        elif self.state == "choosing":
+            ui.draw_picker(self.screen, self)
         else:
             self.draw_world(self.screen)
             ui.draw_hud(self.screen, self)

@@ -404,6 +404,34 @@ class WallNut(Plant):
         self.game.burst(self.cx, self.cy, 12, (150, 255, 170), spread=100)
 
 
+class Shellroot(WallNut):
+    kind = "shellroot"
+
+
+class SparkReed(Plant):
+    kind = "sparkreed"
+
+    def __init__(self, game, col, row):
+        super().__init__(game, col, row)
+        self.timer = 0.0
+
+    def update(self, dt):
+        super().update(dt)
+        self.timer -= dt
+        if self.timer > 0:
+            return
+        target = min((z for z in self.game.zombies if z.row == self.row and not z.dead
+                      and self.cx - 16 < z.x <= C.SCREEN_W - 8), key=lambda z: z.x, default=None)
+        if target is None:
+            return
+        self.timer = self.spec.fire_interval / (3 if self.boost > 0 else 1)
+        target.take_damage(self.spec.damage)
+        for i in range(1, 13):
+            x = self.cx + (target.x - self.cx) * i / 12
+            self.game.burst(x, self.cy + 19 + (-1)**i * 4, 2, (145, 249, 255), spread=32, size=3)
+        self.game.audio.play("shoot", 0.45)
+
+
 class CherryBomb(Plant):
     kind = "cherrybomb"
 
@@ -586,6 +614,8 @@ PLANT_CLASSES = {
     "chomper": Chomper,
     "threepeater": Threepeater,
     "jalapeno": Jalapeno,
+    "sparkreed": SparkReed,
+    "shellroot": Shellroot,
     "lilypad": LilyPad,
 }
 

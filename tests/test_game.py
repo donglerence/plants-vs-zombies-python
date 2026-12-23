@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import os
 import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import pygame
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -24,8 +29,15 @@ class GameTestCase(unittest.TestCase):
 
     def setUp(self) -> None:
         self.g = self.game
-        self.g.start("adventure")
+        self.g.save = {}
+        self.g.cleared = 7
+        self.battle("adventure")
         self.g.announce_timer = 0.0
+
+    def battle(self, mode):
+        self.g.start(mode)
+        self.g.pick_action("recommend")
+        self.g.begin_battle()
 
     def tick(self, seconds: float, fps: int = 60) -> None:
         for _ in range(int(seconds * fps)):
@@ -34,8 +46,99 @@ class GameTestCase(unittest.TestCase):
     def plant(self, col: int, row: int, key: str) -> bool:
         self.g.sun = 9999
         self.g.cooldowns[key] = 0.0
+        # Individual plant tests exercise all species, including non-default picks.
+        if key not in self.g.deck and key in self.g.unlocked:
+            self.g.deck[-1] = key
         self.g.selected = key
         return self.g.try_plant(col, row)
+
+    def test_picker_freezes_timer_and_enforces_order(self):
+        g = self.g
+        g.cleared = 0
+        g.to_menu()
+        g.on_key(pygame.K_1)
+        self.assertEqual(g.state, "choosing")
+        self.assertEqual(g.capacity, 3)
+        self.tick(23)
+        self.assertEqual(g.waves.timer, 20)
+        g.on_key(pygame.K_RETURN)
+        self.assertEqual(g.state, "choosing")
+        g.toggle_card("mine")
+        self.assertEqual(g.cards(), [])
+        g.on_mouse_down(ui.pick_rect(1).center, 1)
+        g.on_key(pygame.K_1)
+        g.on_key(pygame.K_3)
+        g.on_mouse_down(ui.slot_rect(2, 3).center, 1)
+        self.assertEqual(g.cards(), ["peashooter", "sunflower"])
+        g.draw()
+        g.on_mouse_down(ui.pick_buttons(g)["go"].center, 1)
+        self.assertEqual(g.state, "playing")
+        g.on_key(pygame.K_1)
+        self.assertEqual(g.selected, "peashooter")
+        g.selected = "wallnut"
+        self.assertFalse(g.try_plant(0, 0))
+        g.lose()
+        g.on_key(pygame.K_RETURN)
+        self.assertEqual((g.state, g.stage, g.cleared), ("choosing", 1, 0))
+        self.assertEqual(g.cards(), ["peashooter", "sunflower"])
+
+    def test_adventure_unlock_persistence_and_replay(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("pvz.game.SAVE_PATH", Path(folder) / "game.json"),
+            patch.dict(os.environ, {"PVZ_NO_SAVE": ""}),
+        ):
+            g = self.g
+            g.save = {"endless_score": 99}
+            g.cleared = 0
+            self.battle("adventure")
+            self.assertEqual(g.waves.wave_count, 2)
+            g.win()
+            g.draw()
+            self.assertEqual(g.reward, "mine")
+            self.assertEqual(Game._load_save(), {"cleared": 1, "endless_score": 99})
+            g.start()
+            self.assertEqual(g.stage, 2)
+            self.assertIn("mine", g.unlocked)
+            g.on_key(pygame.K_LEFT)
+            g.begin_battle()
+            g.win()
+            self.assertIsNone(g.reward)
+            self.assertEqual(g.cleared, 1)
+            for stage in range(2, 9):
+                g.start()
+                self.assertEqual(g.stage, stage)
+                g.pick_action("recommend")
+                self.assertIn(C.REWARDS[stage - 2], g.cards())
+                g.begin_battle()
+                g.win()
+            self.assertEqual(Game._load_save()["cleared"], 8)
+            restored = Game()
+            restored.start("adventure")
+            self.assertEqual(restored.stage, 8)
+            self.assertEqual(restored.cleared, 8)
+            self.assertEqual(restored.save["endless_score"], 99)
+            self.assertEqual(set(g.unlocked), set(C.LAND_PLANT_ORDER))
+            g.start()
+            self.assertEqual(g.stage, 8)
+
+    def test_picker_limits_and_mode_isolation(self):
+        g = self.g
+        g.cleared = 0
+        for mode, cap in [("pool", 8), ("endless", 6)]:
+            g.start(mode)
+            for key in g.catalog:
+                g.toggle_card(key)
+            self.assertEqual(len(g.cards()), cap)
+            g.on_key(pygame.K_c)
+            self.assertFalse(g.cards())
+            g.on_key(pygame.K_a)
+            self.assertEqual(len(g.cards()), cap)
+            g.begin_battle()
+            g.win()
+            self.assertEqual(g.cleared, 0)
+        g.start("conveyor")
+        self.assertEqual(g.state, "playing")
 
     def test_planting_costs_sun_and_uses_cooldown(self) -> None:
         g = self.g
@@ -316,7 +419,7 @@ class GameTestCase(unittest.TestCase):
 
     def test_endless_mode_never_finishes_and_records_best(self) -> None:
         g = self.g
-        g.start("endless")
+        self.battle("endless")
         self.assertTrue(g.waves.endless)
         g.waves.index = 4
         g.score = 300
@@ -339,10 +442,10 @@ class GameTestCase(unittest.TestCase):
 
     def test_every_plant_can_be_planted_and_updated(self) -> None:
         g = self.g
-        g.start("pool")
+        self.battle("pool")
         for i, key in enumerate(C.PLANT_ORDER):
-            if key == "lilypad":
-                self.assertTrue(self.plant(8, 2, key), key)
+            if key in C.WATER_PLANTS:
+                self.assertTrue(self.plant(C.WATER_PLANTS.index(key), 2, key), key)
                 continue
             # 其余十种植物依次种在陆地行，避免占用水面格子
             self.assertTrue(self.plant(i % C.COLS, i // C.COLS, key), key)
@@ -511,8 +614,9 @@ class GameTestCase(unittest.TestCase):
     # ---------------- 泳池关卡 ----------------
     def test_pool_mode_has_water_lanes_lily_card_and_pool_cleaners(self) -> None:
         g = self.g
-        g.start("pool")
-        self.assertEqual(len(g.cards()), 11)
+        self.battle("pool")
+        self.assertEqual(len(g.catalog), 13)
+        self.assertEqual(len(g.cards()), 8)
         self.assertIn("lilypad", g.cards())
         self.assertTrue(g.is_water(2) and g.is_water(3))
         self.assertFalse(g.is_water(0))
@@ -520,13 +624,65 @@ class GameTestCase(unittest.TestCase):
         self.assertFalse(g.mowers[0].pool)
         self.assertEqual(g.waves.wave_count, len(POOL_WAVES))
 
-        g.start("adventure")
-        self.assertEqual(len(g.cards()), 10)
+        self.battle("adventure")
+        self.assertEqual(len(g.catalog), 10)
+        self.assertEqual(len(g.cards()), 6)
         self.assertNotIn("lilypad", g.cards())
+
+    def test_aquatic_cards_and_diver_combat(self):
+        g = self.g
+        self.battle("pool")
+        self.assertLess(ui.seed_rect(len(g.cards()) - 1, len(g.cards())).right, ui.FOOD_PANEL.left)
+        for col, key in enumerate(("sparkreed", "shellroot")):
+            self.assertFalse(self.plant(col, 0, key))
+            self.assertTrue(self.plant(col, 2, key))
+            self.assertIsNone(g.lily_grid[2][col])
+            self.assertFalse(self.plant(col, 2, "lilypad"))
+        z = Zombie(g, "snorkel", 2)
+        z.x = C.BOARD_X + 6 * C.CELL_W
+        g.zombies.append(z)
+        self.tick(0.2)
+        self.assertTrue(z.submerged)
+        self.assertEqual(z.hp, z.max_hp - 32)
+        z.x = g.grid[2][1].cx + 15
+        self.tick(0.2)
+        self.assertTrue(z.eating)
+        self.assertLess(g.grid[2][1].hp, 3200)
+        g.draw()
+
+    def test_pool_land_specialists_stay_on_land(self):
+        g = self.g
+        self.battle("pool")
+        for kind in ("pole", "giant", "paper", "flag") * 10:
+            g.spawn_zombie(kind)
+            self.assertFalse(g.zombies[-1].water)
+
+    def test_adventure_opening_limits_and_rest(self):
+        g = self.g
+        waves = g.waves
+        waves.update(19, g)
+        self.assertEqual(waves.index, -1)
+        waves.update(1, g)
+        for index, limit in enumerate((1, 1, 2, 2, 3)):
+            self.assertEqual(waves.index, index)
+            for _ in range(limit):
+                waves.update(10, g)
+            self.assertEqual(len(g.live_zombies()), limit)
+            waves.update(30, g)
+            self.assertEqual(len(g.live_zombies()), limit)
+            self.assertEqual(waves.index, index)
+            while waves.queue:
+                g.zombies.clear()
+                waves.update(10, g)
+                self.assertEqual(len(g.live_zombies()), 1)
+            g.zombies.clear()
+            waves.update(7, g)
+            self.assertEqual(waves.index, index)
+            waves.update(1, g)
 
     def test_pool_water_requires_lilypad_and_shovel_layers(self) -> None:
         g = self.g
-        g.start("pool")
+        self.battle("pool")
         g.sun = 9999
         g.selected = "peashooter"
         self.assertFalse(g.try_plant(2, 2), "water needs a lily pad first")
@@ -572,7 +728,7 @@ class GameTestCase(unittest.TestCase):
 
     def test_pool_lilypad_plant_food_fills_empty_water_in_lane(self) -> None:
         g = self.g
-        g.start("pool")
+        self.battle("pool")
         self.assertTrue(self.plant(0, 2, "lilypad"))
         lily = g.lily_grid[2][0]
         g.food = 1
@@ -585,7 +741,7 @@ class GameTestCase(unittest.TestCase):
 
     def test_pool_snorkel_submerged_until_eating(self) -> None:
         g = self.g
-        g.start("pool")
+        self.battle("pool")
         self.assertTrue(self.plant(0, 2, "lilypad"))
         self.assertTrue(self.plant(0, 2, "peashooter"))
         self.assertTrue(self.plant(4, 2, "lilypad"))
@@ -615,7 +771,7 @@ class GameTestCase(unittest.TestCase):
 
     def test_pool_snorkel_spawns_only_in_water_rows(self) -> None:
         g = self.g
-        g.start("pool")
+        self.battle("pool")
         for _ in range(20):
             g.spawn_zombie("snorkel")
         snorkels = [z for z in g.zombies if z.kind == "snorkel"]
@@ -635,7 +791,7 @@ class GameTestCase(unittest.TestCase):
 
     def test_pool_mode_can_be_cleared(self) -> None:
         g = self.g
-        g.start("pool")
+        self.battle("pool")
         g.sun = 99999
         for _ in range(20 * 400):
             for zombie in list(g.zombies):

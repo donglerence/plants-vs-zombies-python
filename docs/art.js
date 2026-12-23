@@ -822,8 +822,34 @@
     ctx.beginPath(); ctx.arc(fx, fy + 1, 2.6, 0, Math.PI * 2); ctx.fillStyle = "rgb(255,226,128)"; ctx.fill();
   }
 
+  function drawAquatic(ctx, kind, x, y, t, flash) {
+    y += Math.sin(t * 3) * 2;
+    drawWaterWake(ctx, x, y + 27, 35, 8);
+    for (const side of [-1, 1]) {
+      shadedOval(ctx, x + side * 15, y + 17, 20, 9, [49,196,139], [14,99,95], [144,247,161], [13,62,69], side * -0.45, flash);
+    }
+    const reed = kind === "sparkreed";
+    if (reed) {
+      drawLine(ctx, x, y + 24, x, y - 12, "#1e7861", 9);
+      drawPoly(ctx, [[x+7,y-43],[x-11,y-25],[x,y-25],[x-4,y-13],[x+13,y-32],[x+4,y-32]], "#ffe756");
+      shadedOval(ctx, x, y - 6, 18, 17, [67,211,241], [27,109,183], [187,255,255], [14,68,98], 0, flash);
+    } else {
+      for (const i of [-2,2,-1,1,0]) {
+        shadedOval(ctx, x + i * 10, y - 6 + i * i * 3, 12, 24, [200,147,246], [104,66,166], [255,227,252], [69,44,114], i * 0.36, flash);
+      }
+      shadedOval(ctx, x, y + 12, 25, 14, [255,193,150], [179,90,100], [255,241,201], [89,52,97], 0, flash);
+    }
+    for (const side of [-1,1]) {
+      const ey = y + (reed ? -5 : 11);
+      for (const [dx, dy, r, color] of [[0,0,3.6,"#1c1e43"], [1,-1,1.3,"white"]]) {
+        ctx.beginPath(); ctx.arc(x + side * 7 + dx, ey + dy, r, 0, Math.PI * 2);
+        ctx.fillStyle = color; ctx.fill();
+      }
+    }
+  }
+
   function drawPlant(ctx, kind, cx, cy, t = 0, hpRatio = 1, flash = 0, shadow = true, aux = 0) {
-    if (shadow && kind !== "lilypad") {
+    if (shadow && !["lilypad", "sparkreed", "shellroot"].includes(kind)) {
       const rx = (kind === "wallnut" || kind === "cherrybomb" || kind === "threepeater") ? 31 : 27;
       groundShadow(ctx, cx, cy + 43, rx, 8.5);
     }
@@ -838,6 +864,8 @@
       case "mine": drawPotatoMine(ctx, cx, cy, t, flash, aux); break;
       case "chomper": drawChomper(ctx, cx, cy, t, flash, aux); break;
       case "jalapeno": drawJalapeno(ctx, cx, cy, t, flash); break;
+      case "sparkreed":
+      case "shellroot": drawAquatic(ctx, kind, cx, cy, t, flash); break;
       case "lilypad": drawLilyPad(ctx, cx, cy, t, flash); break;
     }
   }
@@ -933,25 +961,36 @@
 
     const pal = zombiePalette(kind, slow, raged, flash);
     const air = jump < 0 ? Math.min(1, -jump / 46) : 0;
-    if (ducky) drawWaterWake(ctx, x - 2, feet + 1, 30, 7);
+    const afloat = ducky || kind === "snorkel";
+    if (afloat) {
+      y += 2 + 2.4 * Math.sin(t * 3);
+      drawWaterWake(ctx, x + 2, y + 24, 34 + 3 * Math.sin(t * 4), 7);
+      if (!eating) for (let i = 0; i < 3; i++) {
+        const phase = (t * 1.5 + i / 3) % 1;
+        ctx.beginPath(); ctx.arc(x + 21 + phase * 28, y + 23 + i * 3, 3 - phase * 2, 0, Math.PI * 2);
+        ctx.fillStyle = "#d3f8ff"; ctx.fill();
+      }
+    }
     else groundShadow(ctx, x - 2, feet + 1, Math.max(12, 26 - air * 9), Math.max(4, 7.5 - air * 2.5));
 
     const zy = y + jump;
     const running = kind === "pole" && pole && !eating;
     const speed = eating ? 9.2 : (running ? 8.4 : (raged ? 9.8 : 4.8));
     const swing = Math.sin(t * speed);
-    const bob = Math.abs(Math.sin(t * speed)) * -2.2;
+    const bob = afloat ? 0 : Math.abs(Math.sin(t * speed)) * -2.2;
     const hunch = running ? -6.0 : -3.5;
     const feetY = zy + 40;
     const hipX = x + 2, hipY = zy + 15 + bob;
 
-    // 后腿
-    const pBack = air ? -0.6 : -swing * 0.85;
-    const bkKnee = [hipX - 4 + pBack * 5, zy + 27 - air * 4];
-    const bkFoot = [hipX - 7 + pBack * 9, feetY - 2 - air * 6];
-    shadedCapsule(ctx, [hipX - 3, hipY], bkKnee, 5.0, 4.4, pal.pantsD, pal.pantsO, pal.pants, pal.pantsO);
-    shadedCapsule(ctx, bkKnee, bkFoot, 4.2, 3.6, pal.pantsD, pal.pantsO, pal.pants, pal.pantsO);
-    drawShoe(ctx, bkFoot[0], bkFoot[1], kind, flash);
+    if (!afloat) {
+      // 后腿
+      const pBack = air ? -0.6 : -swing * 0.85;
+      const bkKnee = [hipX - 4 + pBack * 5, zy + 27 - air * 4];
+      const bkFoot = [hipX - 7 + pBack * 9, feetY - 2 - air * 6];
+      shadedCapsule(ctx, [hipX - 3, hipY], bkKnee, 5.0, 4.4, pal.pantsD, pal.pantsO, pal.pants, pal.pantsO);
+      shadedCapsule(ctx, bkKnee, bkFoot, 4.2, 3.6, pal.pantsD, pal.pantsO, pal.pants, pal.pantsO);
+      drawShoe(ctx, bkFoot[0], bkFoot[1], kind, flash);
+    }
 
     // 后手臂
     const reach = eating ? Math.sin(t * speed * 1.9) * 4.0 : Math.sin(t * speed) * 1.8;
@@ -962,13 +1001,15 @@
     shadedCapsule(ctx, elBack, hdBack, 3.6, 3.0, pal.skinD, pal.skinO, pal.skin, pal.skinO);
     drawZombieHand(ctx, hdBack[0], hdBack[1], pal, 0.88);
 
-    // 前腿
-    const pFront = air ? 0.65 : swing;
-    const frKnee = [hipX + 4 + pFront * 5, zy + 27 - air * 4];
-    const frFoot = [hipX + 6 + pFront * 9, feetY - 1 - air * 6];
-    shadedCapsule(ctx, [hipX + 3, hipY], frKnee, 5.4, 4.7, pal.pants, pal.pantsD, pal.pantsL, pal.pantsO);
-    shadedCapsule(ctx, frKnee, frFoot, 4.5, 3.9, pal.pants, pal.pantsD, pal.pantsL, pal.pantsO);
-    drawShoe(ctx, frFoot[0], frFoot[1], kind, flash);
+    if (!afloat) {
+      // 前腿
+      const pFront = air ? 0.65 : swing;
+      const frKnee = [hipX + 4 + pFront * 5, zy + 27 - air * 4];
+      const frFoot = [hipX + 6 + pFront * 9, feetY - 1 - air * 6];
+      shadedCapsule(ctx, [hipX + 3, hipY], frKnee, 5.4, 4.7, pal.pants, pal.pantsD, pal.pantsL, pal.pantsO);
+      shadedCapsule(ctx, frKnee, frFoot, 4.5, 3.9, pal.pants, pal.pantsD, pal.pantsL, pal.pantsO);
+      drawShoe(ctx, frFoot[0], frFoot[1], kind, flash);
+    }
 
     // 躯干
     const tx = x + hunch * 0.35, ty = zy + 2 + bob;
@@ -992,9 +1033,11 @@
       }
     }
 
-    if (ducky) {
+    if (kind === "snorkel") {
+      drawWaterWake(ctx, x, y + 19, 24, 5);
+    } else if (ducky) {
       // 原版泳池鸭子救生圈：明黄充气圆环 + 小黄鸭头
-      shadedOval(ctx, tx, ty + 16, 20, 7.5, [250, 204, 62], [190, 132, 20], [255, 238, 140], [92, 58, 12], 0, flash, false, 1.8);
+      shadedOval(ctx, tx, ty + 16, 26, 9, [250, 204, 62], [190, 132, 20], [255, 238, 140], [92, 58, 12], 0, flash, false, 1.8);
       shadedOval(ctx, tx - 20, ty + 11, 6.2, 5.6, [255, 220, 84], [204, 144, 22], [255, 246, 168], [92, 58, 12], 0, flash, false, 1.4);
       drawPoly(ctx, [[tx - 26, ty + 11], [tx - 33, ty + 13], [tx - 26, ty + 15]], "rgb(242,132,34)");
       ctx.beginPath(); ctx.arc(tx - 21.5, ty + 9.5, 1.1, 0, Math.PI * 2); ctx.fillStyle = "rgb(36,30,20)"; ctx.fill();

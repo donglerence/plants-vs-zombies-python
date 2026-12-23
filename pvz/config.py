@@ -122,9 +122,15 @@ class PlantSpec:
     belt_weight: int = 0     # 传送带模式里出现的权重（0 表示不出现）
 
 
+WATER_PLANTS = ("lilypad", "sparkreed", "shellroot")
 PLANT_ORDER = ("sunflower", "peashooter", "wallnut", "snowpea", "repeater", "cherrybomb",
-               "mine", "chomper", "threepeater", "jalapeno", "lilypad")
-LAND_PLANT_ORDER = tuple(key for key in PLANT_ORDER if key != "lilypad")
+               "mine", "chomper", "threepeater", "jalapeno") + WATER_PLANTS
+LAND_PLANT_ORDER = tuple(key for key in PLANT_ORDER if key not in WATER_PLANTS)
+
+# The first three seeds are available from the start. Each first clear adds one.
+REWARDS = ("mine", "snowpea", "cherrybomb", "repeater", "chomper", "threepeater", "jalapeno")
+STAGE_WAVES = (2, 3, 4, 5, 6, 7, 9, 12)
+POOL_RECOMMENDED = ("sunflower", "peashooter", "wallnut", "lilypad", "sparkreed", "shellroot", "snowpea", "cherrybomb")
 
 PLANTS: dict[str, PlantSpec] = {
     "sunflower": PlantSpec(
@@ -167,6 +173,16 @@ PLANTS: dict[str, PlantSpec] = {
         "jalapeno", "火爆辣椒", "Jalapeno", "化作烈焰摧毁整条路线上的僵尸", "Destroys an entire lane of zombies",
         cost=125, cooldown=35.0, hp=300, belt_weight=3,
     ),
+    "sparkreed": PlantSpec(
+        "sparkreed", "电光芦苇", "Spark Reed", "直接种在水面，电击前方最近的敌人，包括潜水目标",
+        "Plant on water to zap the nearest enemy ahead, even underwater",
+        cost=125, cooldown=8, hp=300, fire_interval=1.5, damage=32,
+    ),
+    "shellroot": PlantSpec(
+        "shellroot", "贝壳藻", "Shellroot", "直接种在水面，坚硬的贝壳阻挡水路敌人",
+        "Plant on water to block enemies with a tough shell",
+        cost=50, cooldown=16, hp=3200,
+    ),
     "lilypad": PlantSpec(
         "lilypad", "睡莲", "Lily Pad", "只能种在泳池水面，用来承托其它植物", "Floats on pool water to support other plants",
         cost=25, cooldown=7.5, hp=300,
@@ -189,7 +205,7 @@ class ZombieSpec:
     run_speed: float = 0.0
     smash: float = 0.0         # >0 表示每次攻击一次性砸下的伤害（巨人）
     smash_interval: float = 1.6
-    diver: bool = False        # 潜水僵尸：水面下潜行，浮出啃食时才能被攻击
+    diver: bool = False        # 潜水僵尸：水面下潜行，浮出啃食时豌豆可命中
 
 
 ZOMBIES: dict[str, ZombieSpec] = {
@@ -235,18 +251,18 @@ TEXTS: dict[str, tuple[str, str]] = {
     "hint_sun": ("阳光不足！", "Not enough sun!"),
     "hint_cd": ("种子还在装填冷却中", "Seed packet is recharging"),
     "hint_occupied": ("这格已经种了植物", "This tile is occupied"),
-    "hint_lily_only": ("睡莲只能种在泳池水面上", "Lily Pads can only be planted on pool water"),
+    "hint_lily_only": ("水生植物只能种在泳池水面上", "Aquatic plants can only be planted on pool water"),
     "hint_need_lily": ("水面上需要先种睡莲", "Plant a Lily Pad on the water first"),
     "mode_adventure": ("冒险模式", "ADVENTURE"),
     "mode_endless": ("无尽生存", "SURVIVAL: ENDLESS"),
     "mode_conveyor": ("传送带关卡", "CONVEYOR-BELT"),
     "mode_pool": ("泳池关卡", "POOL PARTY"),
-    "mode_adventure_desc": ("12 波庭院攻防\n十种经典植物", "12 lawn waves\n10 classic plants"),
+    "mode_adventure_desc": ("8 关庭院冒险\n闯关解锁植物", "8 stages\nUnlock seeds"),
     "mode_endless_desc": ("尸潮逐波强化\n挑战最高纪录", "Relentless waves\nBeat your best record"),
     "mode_conveyor_desc": ("无需阳光\n传送带随机发卡", "No sun needed\nRandom seed packets"),
     "mode_pool_desc": ("后院泳池夜战\n睡莲渡水 · 潜水僵尸", "Backyard pool\nLily Pads · Snorkel Zombies"),
-    "pool_prep": ("泳池关卡！先用睡莲铺出水面防线！", "POOL LEVEL! Lay Lily Pads across the water!"),
-    "snorkel_wave": ("潜水僵尸来袭！浮出水面啃食时才可被攻击", "Snorkel Zombies! Hit them while they surface to eat"),
+    "pool_prep": ("电光芦苇可打潜水目标，贝壳藻能挡路！", "Spark Reeds hit divers. Shellroots block swimmers!"),
+    "snorkel_wave": ("潜水来袭！用电光芦苇，或等它浮出水面", "Use Spark Reeds or wait for divers to surface"),
     "best": ("最高纪录：第 {wave} 波 · {score} 分", "Best: Wave {wave} · {score} pts"),
     "wave_endless": ("无尽 · 第 {n} 波", "Endless · Wave {n}"),
     "food": ("能量豆", "PLANT FOOD"),

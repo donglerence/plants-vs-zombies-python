@@ -16,13 +16,13 @@ MODES = ("adventure", "endless", "conveyor", "pool")
 
 # 冒险模式：12 波，第 5、9、11、12 波是带旗帜的大波
 ADVENTURE_WAVES = [
-    {"zombies": ["normal"] * 2},
-    {"zombies": ["normal"] * 3},
-    {"zombies": ["normal"] * 2 + ["cone"] * 2},
-    {"zombies": ["normal"] * 3 + ["cone"] * 2 + ["pole"]},
-    {"zombies": ["normal"] * 4 + ["cone"] * 2 + ["paper"] * 2 + ["flag"], "flag": True},
-    {"zombies": ["pole"] * 2 + ["cone"] * 2 + ["bucket"] * 2},
-    {"zombies": ["paper"] * 3 + ["bucket"] * 2 + ["cone"] * 2},
+    {"zombies": ["normal"], "limit": 1, "gap": 8},
+    {"zombies": ["normal"] * 2, "limit": 1, "gap": 7},
+    {"zombies": ["normal"] * 3, "limit": 2, "gap": 6},
+    {"zombies": ["normal"] * 3 + ["cone"], "limit": 2, "gap": 5},
+    {"zombies": ["normal"] * 3 + ["cone", "flag"], "flag": True, "limit": 3, "gap": 4},
+    {"zombies": ["normal"] * 3 + ["cone"] * 2 + ["pole"], "limit": 4, "gap": 3.5},
+    {"zombies": ["normal"] * 2 + ["paper"] * 2 + ["bucket"] + ["cone"] * 2, "limit": 5, "gap": 3},
     {"zombies": ["normal"] * 4 + ["pole"] * 3 + ["bucket"] * 2},
     {"zombies": ["paper"] * 3 + ["bucket"] * 3 + ["pole"] * 3 + ["flag"], "flag": True},
     {"zombies": ["cone"] * 3 + ["bucket"] * 4 + ["paper"] * 3 + ["pole"] * 2},
@@ -91,7 +91,7 @@ def endless_wave(index: int) -> dict:
 
 
 class WaveManager:
-    def __init__(self, mode: str = "adventure"):
+    def __init__(self, mode: str = "adventure", wave_count: int | None = None):
         self.mode = mode
         self.endless = mode == "endless"
         if mode == "conveyor":
@@ -99,10 +99,10 @@ class WaveManager:
         elif mode == "pool":
             self.table = POOL_WAVES
         else:
-            self.table = ADVENTURE_WAVES
+            self.table = ADVENTURE_WAVES[:wave_count]
         self.index = -1                 # -1 表示还在准备阶段
         self.snorkel_announced = False
-        self.timer = CONVEYOR_PREP_TIME if mode == "conveyor" else PREP_TIME
+        self.timer = {"adventure": 20.0, "conveyor": CONVEYOR_PREP_TIME}.get(mode, PREP_TIME)
         self.queue: list[str] = []
         self.spawn_timer = 0.0
         self.rest = 0.0
@@ -162,6 +162,14 @@ class WaveManager:
             return
 
         if self.queue:
+            wave = self._wave(self.index)
+            if "limit" in wave:
+                self.spawn_timer = max(0, self.spawn_timer - dt)
+                if self.spawn_timer == 0 and len(game.live_zombies()) < wave["limit"]:
+                    game.spawn_zombie(self.queue.pop(0))
+                    self.spawned += 1
+                    self.spawn_timer = wave["gap"]
+                return
             self.spawn_timer -= dt
             while self.queue and self.spawn_timer <= 0:
                 kind = self.queue.pop(0)
@@ -177,7 +185,10 @@ class WaveManager:
             return
 
         # 提前清光本波僵尸时自动加速衔接下一波，兼顾节奏紧凑与向日葵产阳
-        if not game.live_zombies() and self.rest > 3.2:
+        if self.mode == "adventure" and self.index < 5:
+            if game.live_zombies():
+                return
+        elif not game.live_zombies() and self.rest > 3.2:
             self.rest = 3.2
         self.rest -= dt
         if self.rest <= 0:
