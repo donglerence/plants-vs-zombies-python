@@ -108,7 +108,7 @@ class Game:
         self.fires = []
         self.mowers = [LawnMower(self, row, pool=self.is_water(row)) for row in range(C.ROWS)]
         count = C.STAGE_WAVES[self.stage - 1] if self.mode == "adventure" else None
-        self.waves = WaveManager(self.mode, count)
+        self.waves = WaveManager(self.mode, count, self.stage)
         self.enemies = list(dict.fromkeys(z for wave in self.waves.table for z in wave["zombies"]))
         self.cooldowns = {key: 0.0 for key in C.PLANT_ORDER}
         self.belt: list[str] = []
@@ -137,10 +137,6 @@ class Game:
         return C.PLANT_ORDER if self.pool else C.LAND_PLANT_ORDER
 
     @property
-    def visible_cards(self):
-        return [k for k in self.catalog if (k in C.GARDEN) == self.garden_page]
-
-    @property
     def unlocked(self):
         if self.mode == "adventure":
             return tuple(k for k in self.catalog if C.UNLOCK_STAGE.get(k, 0) <= self.cleared)
@@ -158,7 +154,7 @@ class Game:
         elif self.state == "won" and self.mode == "adventure":
             self.stage = min(self.stage + 1, self.latest_stage)
         self.reward = None
-        self.garden_page = False
+        self.inspect_key = self.deck[0] if self.deck else "sunflower"
         self.reset_round()
         if self.mode != "conveyor":
             self.state = "choosing"
@@ -169,6 +165,7 @@ class Game:
     def toggle_card(self, key):
         if self.state != "choosing" or key not in self.catalog:
             return
+        self.inspect_key = key
         self.pick_hint = ""
         if key in self.deck:
             self.deck.remove(key)
@@ -176,7 +173,7 @@ class Game:
             n = C.UNLOCK_STAGE[key]
             self.pick_hint = f"通过冒险第 {n} 关解锁" if assets.LANG == "zh" else f"Clear stage {n} to unlock"
         elif len(self.deck) >= self.capacity:
-            self.pick_hint = "卡槽已满，点击已选植物移除" if assets.LANG == "zh" else "Full. Click a chosen seed to remove it."
+            self.pick_hint = "卡槽已满，点击上方卡槽移除" if assets.LANG == "zh" else "Full. Click a top slot to remove it."
         else:
             self.deck.append(key)
 
@@ -184,8 +181,8 @@ class Game:
         if self.state != "choosing":
             return
         self.pick_hint = ""
-        if action == "page":
-            self.garden_page = not self.garden_page
+        if action == "toggle":
+            self.toggle_card(self.inspect_key)
         elif action == "back":
             self.to_menu()
         elif action == "clear":
@@ -287,11 +284,11 @@ class Game:
         if self.state == "choosing":
             actions = {pygame.K_ESCAPE: "back", pygame.K_q: "back", pygame.K_RETURN: "go",
                        pygame.K_KP_ENTER: "go", pygame.K_SPACE: "go", pygame.K_c: "clear",
-                       pygame.K_a: "recommend", pygame.K_TAB: "page", pygame.K_LEFT: "prev", pygame.K_RIGHT: "next"}
+                       pygame.K_a: "recommend",  pygame.K_LEFT: "prev", pygame.K_RIGHT: "next"}
             if key in actions:
                 self.pick_action(actions[key])
-            elif key in _SEED_KEYS and _SEED_KEYS.index(key) < len(self.visible_cards):
-                self.toggle_card(self.visible_cards[_SEED_KEYS.index(key)])
+            elif key in _SEED_KEYS and _SEED_KEYS.index(key) < len(self.catalog):
+                self.toggle_card(self.catalog[_SEED_KEYS.index(key)])
             return
 
         if key == pygame.K_r:
@@ -349,9 +346,10 @@ class Game:
                     if rect.collidepoint(pos):
                         self.pick_action(action)
                         return
-                for i, key in enumerate(self.visible_cards):
+                for i, key in enumerate(self.catalog):
                     if ui.pick_rect(i).collidepoint(pos):
-                        self.toggle_card(key)
+                        self.inspect_key = key
+                        self.pick_hint = ""
                         return
                 for i, key in enumerate(self.deck):
                     if ui.slot_rect(i, self.capacity).collidepoint(pos):

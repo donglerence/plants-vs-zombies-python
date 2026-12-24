@@ -60,12 +60,14 @@ class GameTestCase(unittest.TestCase):
         self.assertEqual(g.state, "choosing")
         self.assertEqual(g.capacity, 3)
         self.tick(23)
-        self.assertEqual(g.waves.timer, 40)
+        self.assertEqual(g.waves.timer, 36)
         g.on_key(pygame.K_RETURN)
         self.assertEqual(g.state, "choosing")
         g.toggle_card("mine")
         self.assertEqual(g.cards(), [])
         g.on_mouse_down(ui.pick_rect(1).center, 1)
+        self.assertFalse(g.cards())
+        g.on_mouse_down(ui.pick_buttons(g)["toggle"].center, 1)
         g.on_key(pygame.K_1)
         g.on_key(pygame.K_3)
         g.on_mouse_down(ui.slot_rect(2, 3).center, 1)
@@ -440,18 +442,29 @@ class GameTestCase(unittest.TestCase):
         self.assertEqual(mgr.progress, 0.0)
         self.assertEqual(mgr.wave_count, 0)
 
-    def test_garden_page_unlocks_and_preserves_selected_order(self):
+    def test_inspect_all_seeds_and_unlock_without_switching_pages(self):
         g = self.g
+        g.start("pool")
+        self.assertEqual(len(g.catalog), 23)
+        self.assertEqual(set(g.catalog), set(C.GUIDE))
+        for i, key in enumerate(g.catalog):
+            rect = ui.pick_rect(i)
+            self.assertTrue(g.screen.get_rect().contains(rect))
+            self.assertFalse(any(rect.colliderect(ui.pick_rect(j)) for j in range(i)))
+            g.on_mouse_down(rect.center, 1)
+            self.assertEqual(g.inspect_key, key)
+            self.assertEqual(len(C.GUIDE[key]), 3)
+            self.assertTrue(all(C.GUIDE[key]))
+            self.assertFalse(g.cards())
+            g.draw()
         g.cleared = 0
         g.start("adventure")
         g.toggle_card("sunflower")
-        g.on_mouse_down(ui.pick_buttons(g)["page"].center, 1)
-        g.on_mouse_down(ui.pick_rect(0).center, 1)
-        g.toggle_card("briar")
+        for key in ("needle", "briar"):
+            g.on_mouse_down(ui.pick_rect(g.catalog.index(key)).center, 1)
+            self.assertEqual(g.inspect_key, key)
+            g.on_mouse_down(ui.pick_buttons(g)["toggle"].center, 1)
         self.assertEqual(g.cards(), ["sunflower", "needle"])
-        g.draw()
-        g.on_key(pygame.K_TAB)
-        self.assertNotIn("needle", g.visible_cards)
         g.begin_battle()
         g.win()
         g.start()
@@ -755,28 +768,62 @@ class GameTestCase(unittest.TestCase):
             g.spawn_zombie(kind)
             self.assertFalse(g.zombies[-1].water)
 
-    def test_adventure_opening_limits_and_rest(self):
+    def test_adventure_stage_pacing_and_spawn_limits(self):
         g = self.g
-        waves = g.waves
-        waves.update(39, g)
-        self.assertEqual(waves.index, -1)
-        waves.update(1, g)
-        for index, limit in enumerate((1, 1, 2, 2, 3)):
-            self.assertEqual(waves.index, index)
-            for _ in range(limit):
-                waves.update(10, g)
-            self.assertEqual(len(g.live_zombies()), limit)
-            waves.update(30, g)
-            self.assertEqual(len(g.live_zombies()), limit)
-            self.assertEqual(waves.index, index)
-            while waves.queue:
+        previous = None
+        for stage in range(1, 9):
+            g.cleared = stage - 1
+            self.battle("adventure")
+            w = g.waves
+            self.assertEqual(w.wave_count, C.STAGE_WAVES[stage - 1])
+            if previous:
+                self.assertLess(w.timer, previous[0])
+                self.assertGreater(w.total, previous[1])
+                self.assertLess(w.table[1]["gap"], previous[2])
+            previous = (w.timer, w.total, w.table[1]["gap"])
+            w.update(w.timer, g)
+            self.assertEqual(w.combat_time, 0)
+            self.assertEqual(len(w.queue), 1 if stage <= 2 else 2)
+            for i, wave in enumerate(w.table):
+                self.assertEqual(w.index, i)
+                for _ in range(wave["limit"]):
+                    w.update(10, g)
+                w.update(1, g)
+                self.assertEqual(len(g.live_zombies()), wave["limit"])
+                self.assertLessEqual(wave["limit"], 10)
+                while w.queue:
+                    g.zombies.clear()
+                    w.update(10, g)
+                    self.assertEqual(len(g.live_zombies()), 1)
+                if i < 2:
+                    w.update(10, g)
+                    self.assertEqual(w.index, i)
                 g.zombies.clear()
-                waves.update(10, g)
-                self.assertEqual(len(g.live_zombies()), 1)
-            g.zombies.clear()
-            waves.update(11, g)
-            self.assertEqual(waves.index, index)
-            waves.update(1, g)
+                w.update(w.rest, g)
+            self.assertTrue(w.finished)
+            self.assertEqual(w.progress, 1)
+
+    def test_adventure_pressure_pauses_and_caps(self):
+        g = self.g
+        w = g.waves
+        w.update(w.timer, g)
+        initial = w.hp_mult
+        w.update(0.25, g)
+        first = g.zombies[0]
+        hp = first.max_hp
+        g.state = "paused"
+        self.tick(5)
+        self.assertEqual(w.combat_time, 0.25)
+        g.state = "playing"
+        w.update(89.75, g)
+        self.assertAlmostEqual(w.hp_mult - initial, 0.075)
+        self.assertGreater(g.zombies[-1].max_hp, hp)
+        self.assertEqual(first.max_hp, hp)
+        self.assertAlmostEqual(w.spawn_timer, w.table[0]["gap"] * 0.91)
+        w.update(190, g)
+        self.assertAlmostEqual(w.hp_mult - initial, 0.15)
+        g.start()
+        self.assertEqual(g.waves.combat_time, 0)
 
     def test_pool_water_requires_lilypad_and_shovel_layers(self) -> None:
         g = self.g

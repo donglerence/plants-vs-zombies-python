@@ -1,4 +1,4 @@
-"""波次与关卡进度管理：冒险 / 无尽 / 传送带三种模式共用同一个波次管理器。"""
+"""波次与关卡进度管理：冒险 / 泳池 / 无尽 / 传送带四种模式共用同一个波次管理器。"""
 
 from __future__ import annotations
 
@@ -16,13 +16,13 @@ MODES = ("adventure", "endless", "conveyor", "pool")
 
 # 冒险模式：12 波，第 5、9、11、12 波是带旗帜的大波
 ADVENTURE_WAVES = [
-    {"zombies": ["normal"], "limit": 1, "gap": 8},
-    {"zombies": ["normal"] * 2, "limit": 1, "gap": 9},
-    {"zombies": ["normal"] * 3, "limit": 2, "gap": 8},
-    {"zombies": ["normal"] * 3 + ["cone"], "limit": 2, "gap": 7},
-    {"zombies": ["normal"] * 3 + ["cone", "flag"], "flag": True, "limit": 3, "gap": 6},
-    {"zombies": ["normal"] * 3 + ["cone"] * 2 + ["pole"], "limit": 4, "gap": 3.5},
-    {"zombies": ["normal"] * 2 + ["paper"] * 2 + ["bucket"] + ["cone"] * 2, "limit": 5, "gap": 3},
+    {"zombies": ["normal"]},
+    {"zombies": ["normal"] * 2},
+    {"zombies": ["normal"] * 3},
+    {"zombies": ["normal"] * 3 + ["cone"]},
+    {"zombies": ["normal"] * 3 + ["cone", "flag"], "flag": True},
+    {"zombies": ["normal"] * 3 + ["cone"] * 2 + ["pole"]},
+    {"zombies": ["normal"] * 2 + ["paper"] * 2 + ["bucket"] + ["cone"] * 2},
     {"zombies": ["normal"] * 4 + ["pole"] * 3 + ["bucket"] * 2},
     {"zombies": ["paper"] * 3 + ["bucket"] * 3 + ["pole"] * 3 + ["flag"], "flag": True},
     {"zombies": ["cone"] * 3 + ["bucket"] * 4 + ["paper"] * 3 + ["pole"] * 2},
@@ -32,6 +32,25 @@ ADVENTURE_WAVES = [
      + ["normal"] * 6 + ["flag"], "flag": True},
 ]
 WAVES = ADVENTURE_WAVES
+ADVENTURE_GAPS = (8, 6, 5, 4.4, 3.8, 3.3, 3, 2.6, 2.3, 2, 1.65, 1.4)
+ADVENTURE_PREP = (36, 34, 32, 30, 29, 28, 27, 26)
+
+
+def adventure_wave(stage: int, index: int, base: dict) -> dict:
+    """按关卡扩充基础波次，重玩时不会累加敌人。"""
+    zombies = list(base["zombies"])
+    if index == 0:
+        if stage >= 3:
+            zombies.append("normal")
+    else:
+        zombies.append("cone" if index >= 2 or stage >= 5 else "normal")
+        if stage >= 4 and index >= 2:
+            zombies.append("pole" if index % 2 == 0 else "cone")
+        if stage >= 6 and index >= 3:
+            zombies.append("bucket" if index % 2 else "paper")
+    limit = min(len(zombies), 10, 1 + index + (stage - 1) // 2)
+    gap = ADVENTURE_GAPS[index] * (1 - 0.035 * (stage - 1))
+    return {**base, "zombies": zombies, "limit": limit, "gap": gap}
 
 # 泳池关卡：10 波后院泳池攻防，潜水僵尸会从水面下潜行接近
 POOL_WAVES = [
@@ -91,18 +110,22 @@ def endless_wave(index: int) -> dict:
 
 
 class WaveManager:
-    def __init__(self, mode: str = "adventure", wave_count: int | None = None):
+    def __init__(self, mode: str = "adventure", wave_count: int | None = None, stage: int = 1):
         self.mode = mode
+        self.stage = stage
+        self.combat_time = 0.0
         self.endless = mode == "endless"
         if mode == "conveyor":
             self.table = CONVEYOR_WAVES
         elif mode == "pool":
             self.table = POOL_WAVES
+        elif mode == "adventure":
+            self.table = [adventure_wave(stage, i, wave) for i, wave in enumerate(ADVENTURE_WAVES[:wave_count])]
         else:
-            self.table = ADVENTURE_WAVES[:wave_count]
+            self.table = ADVENTURE_WAVES
         self.index = -1                 # -1 表示还在准备阶段
         self.snorkel_announced = False
-        self.timer = {"adventure": 40, "pool": 45, "conveyor": CONVEYOR_PREP_TIME}.get(mode, PREP_TIME)
+        self.timer = {"adventure": ADVENTURE_PREP[stage - 1], "pool": 45, "conveyor": CONVEYOR_PREP_TIME}.get(mode, PREP_TIME)
         self.queue: list[str] = []
         self.spawn_timer = 0.0
         self.rest = 0.0
@@ -125,7 +148,11 @@ class WaveManager:
     # ---------------- 查询 ----------------
     @property
     def opening(self) -> bool:
-        return self.mode in ("adventure", "pool") and self.index < 5
+        return (self.mode == "adventure" and self.index < 2) or (self.mode == "pool" and self.index < 5)
+
+    @property
+    def pressure(self) -> float:
+        return min(1.0, self.combat_time / 180) if self.mode == "adventure" else 0.0
 
     @property
     def wave_number(self) -> int:
@@ -137,7 +164,8 @@ class WaveManager:
 
     @property
     def hp_mult(self) -> float:
-        """无尽模式下僵尸血量随波数缓慢增长。"""
+        if self.mode == "adventure":
+            return 1 + 0.02 * (self.stage - 1) + 0.15 * self.pressure
         return 1.0 + 0.05 * max(0, self.index) if self.endless else 1.0
 
     @property
@@ -165,6 +193,7 @@ class WaveManager:
                 self._begin_wave(game)
             return
 
+        self.combat_time += dt
         if self.queue:
             wave = self._wave(self.index)
             if "limit" in wave:
@@ -172,7 +201,7 @@ class WaveManager:
                 if self.spawn_timer == 0 and len(game.live_zombies()) < wave["limit"]:
                     game.spawn_zombie(self.queue.pop(0))
                     self.spawned += 1
-                    self.spawn_timer = wave["gap"]
+                    self.spawn_timer = wave["gap"] * (1 - 0.18 * self.pressure)
                 return
             self.spawn_timer -= dt
             while self.queue and self.spawn_timer <= 0:
@@ -206,7 +235,10 @@ class WaveManager:
         self.current_size = max(1, len(self.queue))
         random.shuffle(self.queue)
         self.spawn_timer = 0.25
-        self.rest = 12.0 if self.opening else REST_TIME
+        if self.mode == "adventure":
+            self.rest = max(3, 8 - 0.5 * (self.stage - 1) - self.index)
+        else:
+            self.rest = 12.0 if self.opening else REST_TIME
         if self._is_flag_wave(self.index):
             last = not self.endless and self.index == len(self.table) - 1
             if last:

@@ -724,101 +724,150 @@ def draw_end(surf, game, victory: bool):
 
 # 战前选卡。绘制与点击命中共用同一套坐标。
 def pick_rect(index):
-    return pygame.Rect(104 + index % 7 * 144, 236 + index // 7 * 148, 128, 136)
+    return pygame.Rect(41 + index % 8 * 98, 174 + index // 8 * 141, 91, 133)
 
 
 def slot_rect(index, capacity):
-    return pygame.Rect(600 - capacity * 52 + index * 104 + 5, 132, 94, 82)
+    return pygame.Rect(603 - capacity * 47 + index * 94, 78, 88, 78)
 
 
 def pick_buttons(game):
     buttons = {
-        "back": pygame.Rect(106, 608, 160, 60),
-        "clear": pygame.Rect(286, 608, 146, 60),
-        "recommend": pygame.Rect(452, 608, 218, 60),
-        "page": pygame.Rect(690, 608, 166, 60),
-        "go": pygame.Rect(876, 602, 218, 70),
+        "back": pygame.Rect(42, 650, 154, 56),
+        "clear": pygame.Rect(210, 650, 150, 56),
+        "recommend": pygame.Rect(374, 650, 198, 56),
+        "toggle": pygame.Rect(852, 520, 290, 55),
+        "go": pygame.Rect(842, 644, 310, 62),
     }
     if game.mode == "adventure":
         if game.stage > 1:
-            buttons["prev"] = pygame.Rect(105, 145, 124, 50)
+            buttons["prev"] = pygame.Rect(46, 91, 132, 50)
         if game.stage < game.latest_stage:
-            buttons["next"] = pygame.Rect(971, 145, 124, 50)
+            buttons["next"] = pygame.Rect(1022, 91, 132, 50)
     return buttons
+
+
+def _guide_text(surf, content, y, zh):
+    if zh:
+        for i, line in enumerate(content.splitlines()):
+            assets.draw_text(surf, line, (851, y + i * 24), 19, C.WHITE, anchor="midleft")
+        return
+    size = 15
+    font = assets.font(size)
+    line = ""
+    for part in content.split(" "):
+        trial = line + ("" if not line else " ") + part
+        if font.size(trial)[0] > 292:
+            assets.draw_text(surf, line, (851, y), size, C.WHITE, anchor="midleft")
+            line = part
+            y += 24
+        else:
+            line = trial
+    assets.draw_text(surf, line, (851, y), size, C.WHITE, anchor="midleft")
+
+
+def _draw_guide(surf, game, zh):
+    key = game.inspect_key
+    spec = C.PLANTS[key]
+    panel = pygame.Rect(834, 174, 326, 415)
+    pygame.draw.rect(surf, (22, 40, 39), panel, border_radius=14)
+    pygame.draw.rect(surf, (94, 145, 120), panel, 2, border_radius=14)
+    icon = assets.plant_icon(key, 76, 78)
+    surf.blit(icon, icon.get_rect(center=(883, 221)))
+    name = assets.plant_name(spec)
+    assets.draw_text(surf, name, (931, 205), 25 if zh else 19, C.GOLD, anchor="midleft", bold=True)
+    stats = f"{spec.cost} 阳光   {spec.cooldown:g}秒冷却" if zh else f"{spec.cost} sun   {spec.cooldown:g}s recharge"
+    assets.draw_text(surf, stats, (931, 238), 17, (231, 232, 195), anchor="midleft")
+    terrain = ("水面直种" if zh else "Water") if key in C.WATER_PLANTS else ("草地或睡莲" if zh else "Lawn or lily pad")
+    stats = f"{terrain}    ·    {spec.hp} " + ("生命" if zh else "HP")
+    assets.draw_text(surf, stats, (997, 267), 17, (177, 213, 228))
+    if zh:
+        lines = C.GUIDE[key]
+    else:
+        lines = (spec.desc_en, terrain, C.FOOD_EN.get(key, "Triple fire rate for 6 seconds."))
+    for i, label in enumerate(("技能", "怎么用", "能量豆") if zh else ("Skill", "Plant on", "Plant food")):
+        y = 298 + i * 75
+        assets.draw_text(surf, label, (851, y), 17, (152, 229, 148), bold=True, anchor="midleft")
+        _guide_text(surf, lines[i], y + 24, zh)
 
 
 def draw_picker(surf, game):
     zh = assets.LANG == "zh"
-    header, _ = _draw_stone_dialog(surf, pygame.Rect(60, 58, 1080, 646))
+    header, _ = _draw_stone_dialog(surf, pygame.Rect(12, 30, 1176, 710))
     title = assets.tr("mode_" + game.mode)
     if game.mode == "adventure":
         title += f"   {game.stage} / {len(C.STAGE_WAVES)}"
-    title += ("    选择植物" if zh else "    Choose seeds") + f"   {len(game.deck)} / {game.capacity}"
+        title += f"    {game.waves.wave_count} 波" if zh else f"    {game.waves.wave_count} waves"
+        title += f"    准备 {game.waves.timer:g} 秒" if zh else f"    Prep {game.waves.timer:g}s"
+    title += ("    已选 " if zh else "    Picks ") + f"{len(game.deck)} / {game.capacity}"
     assets.draw_text(surf, title, header.center, 23, C.GOLD, bold=True)
-    info = ""
-    if game.mode == "adventure":
-        info = f"本关 {game.waves.wave_count} 波" if zh else f"{game.waves.wave_count} waves"
-        if game.stage > game.cleared and game.stage <= len(C.REWARDS):
-            name = assets.plant_name(C.PLANTS[C.REWARDS[game.stage - 1]])
-            name += " + " + assets.plant_name(C.PLANTS[C.GARDEN[game.stage]])
-            info += ("    首胜解锁  " if zh else "    Unlock  ") + name
-    elif game.pool:
-        info = "水路建议带上电光芦苇和贝壳藻" if zh else "Bring Spark Reed and Shellroot for water lanes"
-    else:
-        info = "无尽生存，兼顾产阳、输出和防御" if zh else "Balance sun, damage and defense"
-    assets.draw_text(surf, info, (600, 110), 17, (204, 233, 173), bold=True)
     for i in range(game.capacity):
         r = slot_rect(i, game.capacity)
         pygame.draw.rect(surf, (23, 34, 33), r, border_radius=10)
         pygame.draw.rect(surf, (116, 145, 99), r, 2, border_radius=10)
         if i < len(game.deck):
-            icon = assets.plant_icon(game.deck[i], 72, 70)
+            icon = assets.plant_icon(game.deck[i], 70, 68)
             surf.blit(icon, icon.get_rect(center=r.center))
         else:
-            assets.draw_text(surf, str(i + 1), r.center, 23, (100, 124, 111))
-    hint = "点击卡片加入或移除，按选择顺序出战" if zh else "Click to add or remove. Pick order sets hotkeys."
-    for i, key in enumerate(game.visible_cards):
+            assets.draw_text(surf, str(i + 1), r.center, 23, (135, 160, 144))
+    for i, key in enumerate(game.catalog):
         spec = C.PLANTS[key]
         r = pick_rect(i)
         locked = key not in game.unlocked
         chosen = key in game.deck
-        hover = r.collidepoint(game.mouse_pos)
-        bg = (72, 82, 93) if locked else (186, 232, 135) if chosen else (245, 229, 188)
+        focused = key == game.inspect_key
+        water = key in C.WATER_PLANTS
+        bg = (70, 79, 94) if locked else (184, 230, 134) if chosen else (164, 226, 239) if water else (249, 231, 189)
         pygame.draw.rect(surf, bg, r, border_radius=10)
-        edge = C.GOLD if hover else (81, 171, 78) if chosen else (95, 83, 65)
-        pygame.draw.rect(surf, edge, r, 3, border_radius=10)
-        icon = assets.plant_icon(key, 82, 76)
-        surf.blit(icon, icon.get_rect(center=(r.centerx, r.y + 44)))
+        edge = C.GOLD if focused else (81, 171, 78) if chosen else (97, 87, 70)
+        pygame.draw.rect(surf, edge, r.inflate(4, 4) if focused else r, 4 if focused else 2, border_radius=10)
+        icon = assets.plant_icon(key, 71, 68)
+        surf.blit(icon, icon.get_rect(center=(r.centerx, r.y + 42)))
         if locked:
-            surf.blit(tinted((r.w - 8, 79), (42, 48, 59), 150), (r.x + 4, r.y + 4))
-        ink = (216, 224, 234) if locked else (45, 48, 25)
-        assets.draw_text(surf, "1234567890-=B"[i], (r.x + 13, r.y + 15), 13, ink, bold=True)
-        assets.draw_text(surf, assets.plant_name(spec), (r.centerx, r.y + 91), 16 if zh else 14, ink, bold=True)
-        label = f"{spec.cost} " + ("阳光" if zh else "sun")
+            surf.blit(tinted((r.w - 8, 72), (42, 48, 59), 115), (r.x + 4, r.y + 4))
+        ink = (218, 224, 235) if locked else (43, 46, 28)
+        if i < 13:
+            assets.draw_text(surf, "1234567890-=B"[i], (r.x + 11, r.y + 13), 12, ink, bold=True)
+        name = assets.plant_name(spec)
+        size = 18 if zh else 13
+        while assets.font(size, True).size(name)[0] > 86 and size > 9:
+            size -= 1
+        assets.draw_text(surf, name, (r.centerx, r.y + 88), size, ink, bold=True)
         if locked:
             n = C.UNLOCK_STAGE[key]
-            label = f"过第 {n} 关解锁" if zh else f"Clear stage {n}"
+            label = f"过第{n}关" if zh else f"Clear {n}"
+        else:
+            label = str(spec.cost) + (" 阳光" if zh else " sun")
+        assets.draw_text(surf, label, (r.centerx, r.y + 114), 15, ink)
         if chosen:
-            pygame.draw.circle(surf, (38, 104, 51), (r.right - 17, r.y + 17), 13)
-            assets.draw_text(surf, str(game.deck.index(key) + 1), (r.right - 17, r.y + 17), 15, C.WHITE, bold=True)
-        assets.draw_text(surf, label, (r.centerx, r.y + 116), 14, ink)
-        if hover:
-            hint = assets.plant_desc(spec)
+            center = (r.right - 15, r.y + 15)
+            pygame.draw.circle(surf, (38, 104, 51), center, 12)
+            assets.draw_text(surf, str(game.deck.index(key) + 1), center, 14, C.WHITE, bold=True)
     if not game.pool:
-        panel = pygame.Rect(536, 384, 560, 136)
+        panel = pygame.Rect(237, 456, 581, 133)
         pygame.draw.rect(surf, (31, 38, 46), panel, border_radius=10)
         label = ("可能来袭" if game.waves.endless else "本关敌人") if zh else "Enemies"
-        assets.draw_text(surf, label, (606, 452), 17, (217, 220, 190), bold=True)
+        assets.draw_text(surf, label, (307, 522), 17, (217, 220, 190), bold=True)
         for i, kind in enumerate(game.enemies):
-            x = 872 + (2 * i - len(game.enemies) + 1) * 31
-            assets.draw_zombie(surf, x, 458 if kind != "giant" else 475, kind, game.time,
-                               pole=False, show_hp=False)
-            if abs(game.mouse_pos[0] - x) < 31 and panel.collidepoint(game.mouse_pos):
-                hint = assets.zombie_name(C.ZOMBIES[kind])
-    assets.draw_text(surf, game.pick_hint or hint, (600, 563), 18, C.GOLD if game.pick_hint else C.WHITE)
+            x = 590 + (2 * i - len(game.enemies) + 1) * 31
+            assets.draw_zombie(surf, x, 526 if kind != "giant" else 545, kind, game.time, pole=False, show_hp=False)
+    _draw_guide(surf, game, zh)
+    hint = "点卡片查看技能，点右侧加入阵容，点上方卡槽移除" if zh else "Inspect a card, add on the right, remove from the top."
+    if game.mode == "adventure" and game.cleared < game.stage <= len(C.REWARDS):
+        names = " + ".join(assets.plant_name(C.PLANTS[k]) for k in (C.REWARDS[game.stage-1], C.GARDEN[game.stage]))
+        hint += ("    首胜解锁  " if zh else "    Unlock  ") + names
+    assets.draw_text(surf, game.pick_hint or hint, (600, 617), 18, C.GOLD if game.pick_hint else C.WHITE)
+    key = game.inspect_key
+    toggle = ("移出阵容", "Remove") if key in game.deck else ("加入阵容", "Add seed")
+    full = len(game.deck) >= game.capacity
+    if full and key not in game.deck:
+        toggle = ("卡槽已满", "Slots full")
+    if key not in game.unlocked:
+        n = C.UNLOCK_STAGE[key]
+        toggle = (f"通过第 {n} 关解锁", f"Clear stage {n}")
     labels = {"back": ("返回", "Back"), "clear": ("清空 C", "Clear C"), "recommend": ("推荐阵容 A", "Auto pick A"),
-              "go": ("开始战斗", "Start battle"), "prev": ("上一关", "Prev"), "next": ("下一关", "Next")}
-    labels["page"] = ("基础植物", "Base seeds") if game.garden_page else ("新植物", "New seeds")
+              "go": ("开始战斗", "Start battle"), "prev": ("上一关", "Prev"), "next": ("下一关", "Next"), "toggle": toggle}
     for action, r in pick_buttons(game).items():
+        primary = action == "go" or (action == "toggle" and key in game.unlocked and key not in game.deck and not full)
         draw_button(surf, r, labels[action][0 if zh else 1], r.collidepoint(game.mouse_pos),
-                    size=24 if action == "go" else 18, tone="green" if action in ("go", "page") else "stone")
+                    size=23 if action in ("go", "toggle") else 18, tone="green" if primary else "stone")

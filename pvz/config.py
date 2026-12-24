@@ -136,8 +136,11 @@ GARDEN_COLORS = {
     "pearl": (239, 162, 244),
 }
 WATER_PLANTS = ("lilypad", "sparkreed", "shellroot", "tide", "pearl")
-PLANT_ORDER = ("sunflower", "peashooter", "wallnut", "snowpea", "repeater", "cherrybomb",
-               "mine", "chomper", "threepeater", "jalapeno") + WATER_PLANTS[:3] + GARDEN
+PLANT_ORDER = (
+    "sunflower", "peashooter", "wallnut", "needle", "briar", "mine",
+    "snowpea", "frostbell", "repeater", "hammer", "chomper", "siphon",
+    "cherrybomb", "ember", "prism", "jalapeno", "threepeater", "fan",
+) + WATER_PLANTS
 LAND_PLANT_ORDER = tuple(key for key in PLANT_ORDER if key not in WATER_PLANTS)
 
 # Each first clear unlocks a pair, preserving existing save progress.
@@ -255,6 +258,34 @@ PLANTS: dict[str, PlantSpec] = {
 }
 
 
+# 技能、布阵建议、能量豆效果
+GUIDE = {
+    "sunflower": ["每10秒产出25阳光，不攻击。", "放在最后排，开局先种两株。", "立即产出3颗阳光。"],
+    "peashooter": ["每1.4秒发射一颗豌豆，\n单发20伤害。", "放在后排，守住一条直线。", "6秒内攻击速度提升至3倍。"],
+    "wallnut": ["用高生命值挡住敌人，不攻击。", "放在射手前方，注意撑杆跳。", "恢复至150%生命。"],
+    "needle": ["每0.4秒射出一针，\n造成16伤害。", "开局放在后排，快速打单体。", "6秒内攻击速度提升至3倍。"],
+    "briar": ["每秒刺伤前方一格内所有敌人，\n各40伤害。", "种在前排，配合减速留住敌人。", "6秒内攻击速度提升至3倍。"],
+    "mine": ["埋下7秒后生效，\n接触时炸伤附近敌人1800点。", "提前埋在行进路线上，\n避免贴脸种。", "立即武装，已武装则添一颗雷。"],
+    "snowpea": ["每1.5秒打出20伤害，减速3秒。", "放在后排，为同行射手争取时间。", "6秒内攻击速度提升至3倍。"],
+    "frostbell": ["每1.3秒打击同行前两个目标，\n各32伤害并减速。", "放在长直道，控制成队敌人。", "6秒内攻击速度提升至3倍。"],
+    "repeater": ["每1.5秒连射两发，\n每发20伤害。", "放在坚果后面，集中火力破甲。", "6秒内攻击速度提升至3倍。"],
+    "hammer": ["每2秒重击85点，\n打未破的路障和铁桶时翻倍。", "放在重甲敌人多的路线后方。", "6秒内攻击速度提升至3倍。"],
+    "chomper": ["吞掉近敌后消化16秒。\n对巨人改为重咬900点。", "前排单挑，后面配射手补伤害。", "结束消化，向前连咬最多3只。"],
+    "siphon": ["每秒造成42伤害，\n命中后自身回复20点生命。", "放在中前排，持续攻击能自愈。", "6秒内攻击速度提升至3倍。"],
+    "cherrybomb": ["1.1秒后爆炸，\n周围敌人受到1800伤害。", "一次性使用，种在敌群中心。", "立即引爆。"],
+    "ember": ["每1.8秒爆裂，\n目标及周围一格各受65伤害。", "瞄准密集队伍，兼顾相邻路线。", "6秒内攻击速度提升至3倍。"],
+    "prism": ["每1.4秒贯穿同行前方全部目标，\n各38伤害。", "放在最后排，整条路都能打。", "6秒内攻击速度提升至3倍。"],
+    "jalapeno": ["0.9秒后火焰扫过整行，\n造成1800伤害。", "一次性使用，\n可救已被突破的路线。", "立即点燃整行。"],
+    "threepeater": ["每1.5秒向三路各射一发，\n每发20伤害。", "避开边路，尽量让三路都能开火。", "6秒内攻击速度提升至3倍。"],
+    "fan": ["每1.2秒攻击三路，\n每路命中一人，造成35伤害。", "中间行后排最合适，覆盖三路。", "6秒内攻击速度提升至3倍。"],
+    "lilypad": ["在水面承托一株陆生植物，\n自身不攻击。", "先种睡莲，再在同格放陆生植物。", "为同行所有空水面铺满睡莲。"],
+    "sparkreed": ["每秒电击同行最近目标50点，\n能击中潜水敌人。", "直接种在水路后排，\n前方放贝壳藻。", "6秒内攻击速度提升至3倍。"],
+    "shellroot": ["阻挡水路敌人，\n每秒反击近敌25点。", "直接种在水路前排，\n逼潜水敌人上浮。", "恢复至150%生命。"],
+    "tide": ["每1.2秒攻击两条水路，\n每路一人，36伤害并减速。", "直接种在水路后排，\n可打潜水目标。", "6秒内攻击速度提升至3倍。"],
+    "pearl": ["每1.4秒弹跳攻击最多3个目标，\n各55伤害。", "直接种在水面，\n优先本行，可打潜水目标。", "6秒内攻击速度提升至3倍。"],
+}
+
+
 # ---------------- 僵尸 ----------------
 @dataclass(frozen=True)
 class ZombieSpec:
@@ -351,3 +382,14 @@ def text(key: str, lang: str = "zh", **kwargs) -> str:
     zh, en = TEXTS[key]
     raw = zh if lang == "zh" else en
     return raw.format(**kwargs) if kwargs else raw
+
+FOOD_EN = {
+    "sunflower": "Produces three extra suns.",
+    "wallnut": "Restores health to 150%.",
+    "shellroot": "Restores health to 150%.",
+    "cherrybomb": "Detonates immediately.",
+    "jalapeno": "Ignites the lane immediately.",
+    "mine": "Arms now or plants a second armed mine.",
+    "chomper": "Finishes chewing and bites up to three foes.",
+    "lilypad": "Fills empty water tiles in this lane.",
+}
