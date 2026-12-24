@@ -41,6 +41,7 @@ class Game:
         self.audio = audio.Audio()
         self.background = assets.make_background()
         self.pool_background: pygame.Surface | None = None
+        self.night_background: pygame.Surface | None = None
         self.mouse_pos = (0, 0)
         self.running = True
         self.time = 0.0
@@ -89,8 +90,11 @@ class Game:
         return self.pool and row in C.WATER_ROWS
 
     def reset_round(self) -> None:
-        self.pool = self.mode == "pool"
-        self.sun = {"conveyor": 0, "adventure": 200, "pool": 250}.get(self.mode, C.START_SUN)
+        self.scene = C.chapter(self.stage) if self.mode == "adventure" else self.mode
+        self.pool = self.scene == "pool"
+        self.night = self.scene == "night"
+        self.sun = {"conveyor": 0, "lawn": 200, "pool": 250, "night": 300}.get(self.scene, C.START_SUN)
+        self.map_open = False
         self.food = 0
         self.score = 0
         self.elapsed = 0.0
@@ -107,8 +111,7 @@ class Game:
         self.corpses = []
         self.fires = []
         self.mowers = [LawnMower(self, row, pool=self.is_water(row)) for row in range(C.ROWS)]
-        count = C.STAGE_WAVES[self.stage - 1] if self.mode == "adventure" else None
-        self.waves = WaveManager(self.mode, count, self.stage)
+        self.waves = WaveManager(self.mode, stage=self.stage)
         self.enemies = list(dict.fromkeys(z for wave in self.waves.table for z in wave["zombies"]))
         self.cooldowns = {key: 0.0 for key in C.PLANT_ORDER}
         self.belt: list[str] = []
@@ -134,7 +137,21 @@ class Game:
 
     @property
     def catalog(self):
-        return C.PLANT_ORDER if self.pool else C.LAND_PLANT_ORDER
+        if self.night:
+            return C.NIGHT_CATALOG
+        return C.POOL_CATALOG if self.pool else C.LAND_PLANT_ORDER
+
+    @property
+    def moon_row(self):
+        return int(self.elapsed / C.MOON_PERIOD) % C.ROWS if self.night else -1
+
+    def moonlit(self, plant):
+        if not self.night or plant.kind not in C.NIGHT_PLANTS:
+            return False
+        return plant.row == self.moon_row or any(
+            p.kind == "glowlamp" and not p.dead and
+            (p.boost > 0 or (abs(p.col - plant.col) <= 1 and abs(p.row - plant.row) <= 1))
+            for p in self.plants)
 
     @property
     def unlocked(self):
@@ -144,23 +161,52 @@ class Game:
 
     @property
     def capacity(self):
-        return min(3 + self.cleared, 6) if self.mode == "adventure" else (8 if self.pool else 6)
+        if self.pool or self.night:
+            return 8
+        return min(3 + self.cleared, 6) if self.mode == "adventure" else 6
+
+    def recommended(self):
+        unlocked = self.unlocked
+        if self.night:
+            seeds = C.NIGHT_PICKS
+        elif self.pool:
+            seeds = C.ADVENTURE_POOL_PICKS if self.mode == "adventure" else C.POOL_RECOMMENDED
+        elif self.mode == "adventure":
+            last = min(self.cleared, len(C.REWARDS))
+            seeds = unlocked[:3] + tuple(k for i in range(last, 0, -1) for k in (C.REWARDS[i-1], C.GARDEN[i]))
+        else:
+            seeds = unlocked
+        return [k for k in seeds if k in unlocked][:self.capacity]
+
+    def choose_stage(self, stage):
+        if self.mode != "adventure" or self.state != "choosing" or not 1 <= stage <= self.latest_stage:
+            return
+        self.stage = stage
+        self._prepare_picker()
+
+    def _prepare_picker(self):
+        previous = self.scene
+        self.reset_round()
+        if self.mode == "adventure" and self.scene != previous:
+            self.lineups[previous] = self.deck
+            self.deck = self.lineups.get(self.scene, self.recommended())
+        self.inspect_key = self.deck[0] if self.deck else ("moonbud" if self.night else "sunflower")
+        self.pick_hint = ""
+        self.state = "choosing"
 
     def start(self, mode: str | None = None) -> None:
+        self.reward = None
         if mode in MODES:
             self.mode = mode
             self.stage = self.latest_stage
             self.deck = []
+            self.lineups = {}
+            self.scene = C.chapter(self.stage) if mode == "adventure" else mode
         elif self.state == "won" and self.mode == "adventure":
             self.stage = min(self.stage + 1, self.latest_stage)
-        self.reward = None
-        self.inspect_key = self.deck[0] if self.deck else "sunflower"
-        self.reset_round()
-        if self.mode != "conveyor":
-            self.state = "choosing"
-            self.pick_hint = ""
-            return
-        self.begin_battle()
+        self._prepare_picker()
+        if self.mode == "conveyor":
+            self.begin_battle()
 
     def toggle_card(self, key):
         if self.state != "choosing" or key not in self.catalog:
@@ -188,16 +234,13 @@ class Game:
         elif action == "clear":
             self.deck.clear()
         elif action == "recommend":
-            seeds = C.POOL_RECOMMENDED if self.pool else self.unlocked
-            if self.mode == "adventure":
-                seeds = seeds[:3] + tuple(k for i in range(self.cleared, 0, -1) if i <= len(C.REWARDS)
-                                          for k in (C.REWARDS[i - 1], C.GARDEN[i]))
-            self.deck = list(seeds[:self.capacity])
+            self.deck = self.recommended()
         elif action == "go":
             self.begin_battle()
-        elif action in ("prev", "next") and self.mode == "adventure":
-            self.stage = max(1, min(self.latest_stage, self.stage + (1 if action == "next" else -1)))
-            self.reset_round()
+        elif action == "map" and self.mode == "adventure":
+            self.map_open = not self.map_open
+        elif action in ("prev", "next"):
+            self.choose_stage(self.stage + (1 if action == "next" else -1))
 
     def begin_battle(self):
         if self.mode != "conveyor":
@@ -214,7 +257,9 @@ class Game:
         self.state = "playing"
         if self.mode == "conveyor":
             prompt = assets.tr("belt_hint")
-        elif self.mode == "pool":
+        elif self.night:
+            prompt = assets.tr("night_prep")
+        elif self.pool:
             prompt = assets.tr("pool_prep")
         else:
             prompt = assets.tr("prep")
@@ -279,10 +324,16 @@ class Game:
                 self.start("conveyor")
             elif key in (pygame.K_4, pygame.K_KP4):
                 self.start("pool")
+            elif key in (pygame.K_5, pygame.K_KP5):
+                self.start("night")
             return
 
         if self.state == "choosing":
-            actions = {pygame.K_ESCAPE: "back", pygame.K_q: "back", pygame.K_RETURN: "go",
+            if self.map_open:
+                if key in (pygame.K_ESCAPE, pygame.K_g, pygame.K_q):
+                    self.map_open = False
+                return
+            actions = {pygame.K_g: "map", pygame.K_ESCAPE: "back", pygame.K_q: "back", pygame.K_RETURN: "go",
                        pygame.K_KP_ENTER: "go", pygame.K_SPACE: "go", pygame.K_c: "clear",
                        pygame.K_a: "recommend",  pygame.K_LEFT: "prev", pygame.K_RIGHT: "next"}
             if key in actions:
@@ -342,6 +393,14 @@ class Game:
     def on_mouse_down(self, pos, button: int) -> None:
         if self.state == "choosing":
             if button == 1:
+                if self.map_open:
+                    if ui.MAP_BACK.collidepoint(pos):
+                        self.map_open = False
+                    for stage in range(1, len(C.STAGES) + 1):
+                        if ui.stage_rect(stage).collidepoint(pos):
+                            self.choose_stage(stage)
+                            break
+                    return
                 for action, rect in ui.pick_buttons(self).items():
                     if rect.collidepoint(pos):
                         self.pick_action(action)
@@ -763,8 +822,8 @@ class Game:
         if self.mode == "adventure" and self.stage > self.cleared:
             self.cleared = self.stage
             self.save["cleared"] = self.cleared
-            if self.stage <= len(C.REWARDS):
-                self.reward = C.REWARDS[self.stage - 1]
+            rewards = C.stage_rewards(self.stage)
+            self.reward = rewards[0] if rewards else None
             self._write_save()
         self.audio.play("win", 1.0)
 
@@ -801,7 +860,7 @@ class Game:
                 if len(self.belt) < C.BELT_MAX:
                     self.belt.append(self._roll_belt())
                     self.audio.play("plant", 0.25)
-        else:
+        elif not self.night:
             self.sky_sun_timer -= dt
             if self.sky_sun_timer <= 0:
                 self.sky_sun_timer = random.uniform(4, 5) if self.waves.opening else random.uniform(*C.SUN_FALL_INTERVAL)
@@ -867,7 +926,11 @@ class Game:
 
     # ---------------- 绘制 ----------------
     def _current_background(self) -> pygame.Surface:
-        if self.mode == "pool":
+        if self.night:
+            if self.night_background is None:
+                self.night_background = assets.make_night_background(self.background)
+            return self.night_background
+        if self.pool:
             if self.pool_background is None:
                 self.pool_background = assets.make_pool_background()
             return self.pool_background
@@ -878,7 +941,10 @@ class Game:
         if self.state == "menu":
             ui.draw_menu(self.screen, self)
         elif self.state == "choosing":
-            ui.draw_picker(self.screen, self)
+            if self.map_open:
+                ui.draw_stage_map(self.screen, self)
+            else:
+                ui.draw_picker(self.screen, self)
         else:
             self.draw_world(self.screen)
             ui.draw_hud(self.screen, self)
@@ -900,7 +966,9 @@ class Game:
         pygame.display.flip()
 
     def draw_world(self, surf) -> None:
-        if self.pool:
+        if self.night:
+            assets.draw_moonlight(surf, self.moon_row, self.elapsed)
+        elif self.pool:
             assets.draw_pool_water(surf, self.time)
         for mower in self.mowers:
             mower.draw(surf)

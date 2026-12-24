@@ -849,6 +849,15 @@
   }
 
   const gardenColors = {
+    moonbud: [255, 228, 149],
+    stardust: [163, 244, 237],
+    dreambell: [199, 157, 255],
+    glowlamp: [255, 176, 93],
+    duskfern: [125, 199, 252],
+    watchvine: [128, 208, 152],
+    firefly: [222, 246, 115],
+    eclipse: [242, 133, 175],
+    starfall: [142, 156, 255],
     clover: [139, 200, 71],
     twin: [146, 175, 247],
     medic: [255, 229, 135],
@@ -887,6 +896,72 @@
     oval(0,15,6,21,leaf);
     for (const s of [-1,1]) oval(s*15,26,21,9,leaf,-s*0.45);
     switch (kind) {
+      case "moonbud":
+        for (const s of [-1, 1]) {
+          oval(s*21,-8,12,27,[105,115,212],s*0.75);
+          oval(s*13,-17,10,23,[191,184,255],s*0.45);
+        }
+        oval(0,-30,13,13,color);
+        oval(5,-34,10,10,[84,72,162]);
+        break;
+      case "stardust":
+        for (let i=0; i<5; i++) {
+          const a = i*2*Math.PI/5;
+          oval(26*Math.sin(a),-6-26*Math.cos(a),8,17,[37,156,162],a);
+          shard(33*Math.sin(a),-6-33*Math.cos(a),6,9,gold);
+        }
+        break;
+      case "dreambell":
+        oval(0,-26,25,10,[142,104,211]);
+        for (const s of [-1, 1]) {
+          oval(s*25,-17,12,15,[151,110,227],s*0.5);
+          oval(s*29,-8,13,6,color,s*0.4);
+          oval(s*31,-3,4,5,gold);
+        }
+        shard(0,-36,7,10,[255,255,255]);
+        break;
+      case "glowlamp":
+        oval(0,-6,29,28,[203,72,57]);
+        oval(0,-35,7,10,gold);
+        oval(0,-26,22,7,[74,67,119]);
+        oval(0,16,18,6,[74,67,119]);
+        for (const s of [-1,1]) oval(25*s,-5,5,16,gold);
+        break;
+      case "duskfern":
+        for (const s of [-1,1]) for (let i=0;i<4;i++) {
+          oval(s*(28-i*5),10-i*12,6,16,[74,136+23*i,212],s*0.95);
+        }
+        shard(0,-28,7,17,[255,255,255]);
+        break;
+      case "watchvine":
+        oval(0,-7,29,25,[38,93,118]);
+        for (const s of [-1,1]) {
+          oval(28*s,7,11,18,[42,147,127],s*0.35);
+          shard(34*s,-9,6,13,color);
+          shard(13*s,-26,10,17,gold);
+        }
+        break;
+      case "firefly":
+        for (const s of [-1,1]) {
+          oval(23*s,3,13,23,[80,189,165],s*0.9);
+          oval(18*s,-19,8,20,[166,227,126],s*0.57);
+        }
+        for (let i=0;i<3;i++) oval((i-1)*28,-30+5*Math.sin(t*3+i),5,5,color);
+        break;
+      case "eclipse":
+        for (let i=0;i<12;i++) {
+          const a = i*Math.PI/6+t*0.2;
+          shard(31*Math.sin(a),-5+30*Math.cos(a),7,11,[233,112,86]);
+        }
+        oval(0,-5,30,29,[66,41,101]);
+        oval(0,-24,10,9,gold);
+        break;
+      case "starfall":
+        for (let i=-2;i<=2;i++) {
+          oval(i*14,-12+5*i*i,11,25,[116,89,209],i*0.68);
+          shard(i*17,-37+6*i*i+3*Math.sin(t*2+i),6,11,[181,241,255]);
+        }
+        break;
       case "needle":
         for (let i=0;i<3;i++) oval(0,-27+i*13,12+i*9,15,[39,138+i*14,82]);
         shard(0,-41,5,11,gold);
@@ -1693,6 +1768,79 @@
     ctx.fillRect(BOARD_X, BOARD_Y, BOARD_W, 14);
   }
 
+  function makeNightBackground(day) {
+    const c = document.createElement("canvas");
+    c.width = SCREEN_W;
+    c.height = SCREEN_H;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(day, 0, 0);
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "rgb(88,119,191)";
+    ctx.fillRect(0,0,SCREEN_W,SCREEN_H);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.fillStyle = "rgb(6,10,42)";
+    ctx.fillRect(0,0,SCREEN_W,SCREEN_H);
+    ctx.globalCompositeOperation = "source-over";
+    function disc(x, y, r, color) {
+      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
+      ctx.fillStyle = color; ctx.fill();
+    }
+    function glow(x, y, r, color) {
+      const g = ctx.createRadialGradient(x,y,0,x,y,r);
+      g.addColorStop(0,color); g.addColorStop(1,"transparent");
+      disc(x,y,r,g);
+    }
+    glow(68,160,72,"#80afff");
+    disc(68,160,34,"#a6c0f8");
+    disc(68,160,32,"#202654");
+    disc(66,161,22,"#fff3b6");
+    disc(75,154,20,"#202654");
+    for (const [x,y] of [[78,151],[86,164],[68,159]]) disc(x,y,2,"#caecff");
+    for (const row of [0,2]) {
+      const y = laneCenter(row) + 18;
+      glow(104,y+31,94,"rgba(255,153,56,0.48)");
+      for (const col of [81,106]) for (const top of [y+3,y+33]) {
+        vgrad(ctx,col,top,21,26,"#ffae4e","#ffef9b");
+      }
+    }
+    for (let i=0; i<11; i++) {
+      const x = 231 + i*85;
+      glow(x,125,22,"rgba(255,180,80,0.5)");
+      disc(x,125,4,"#ffe091");
+    }
+    const rnd = seededRandom(31);
+    for (let i=0; i<55; i++) {
+      disc(252+rnd()*838,(i%2 ? 132 : 706)+rnd()*12-6,2,i%3 ? "#80b2fc" : "#a38cfc");
+    }
+    for (let i=0; i<ROWS; i++) {
+      const y = BOARD_Y + i*CELL_H;
+      drawLine(ctx,BOARD_X,y,BOARD_RIGHT,y,"#467183",1);
+    }
+    return c;
+  }
+
+  function drawMoonlight(ctx, row, t) {
+    const y = BOARD_Y + row*CELL_H;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    fillRR(ctx,BOARD_X,y+2,BOARD_W,CELL_H-4,9,"rgb(24,39,68)");
+    ctx.globalCompositeOperation = "source-over";
+    fillRR(ctx,BOARD_X,y+2,BOARD_W,CELL_H-4,9,null,"#86defe",2);
+    ctx.fillStyle = "#d7fbff";
+    for (let i=0; i<22; i++) {
+      const x = BOARD_X+14+(i*157+12*t)%(BOARD_W-28);
+      const fy = y+55+40*Math.sin(i*4.3+t*0.9);
+      ctx.beginPath(); ctx.arc(x,fy,2+Math.sin(i+t*3),0,Math.PI*2); ctx.fill();
+    }
+    ctx.fillStyle = "#f7ef7f";
+    for (let i=0; i<20; i++) {
+      const x = BOARD_X+8+(i*91+14*Math.cos(i+t)+BOARD_W-16)%(BOARD_W-16);
+      const fy = BOARD_Y+20+(i*139%(BOARD_H-40))+12*Math.sin(i+t);
+      ctx.beginPath(); ctx.arc(x,fy,1.5+Math.cos(i+t*2),0,Math.PI*2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function makePoolBackground() {
     return makeBackground(true);
   }
@@ -1807,6 +1955,6 @@
     WATER_ROWS,
     laneCenter, fillRR, vgrad, hgrad, drawPoly, drawLine, drawPolyline, plumpLeaf,
     drawSun, drawPea, drawFoodIcon, drawShovelIcon, drawMower, drawZombieHead, drawWaterIcon,
-    drawPlant, drawZombie, makeBackground, makePoolBackground, drawPoolWater, makeMenuBackdrop, getPlantIcon,
+    drawPlant, drawZombie, makeBackground, makePoolBackground, drawPoolWater, makeNightBackground, drawMoonlight, makeMenuBackdrop, getPlantIcon,
   };
 })();

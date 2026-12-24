@@ -819,7 +819,7 @@ class GardenPlant(Plant):
                 points = [(start[0] + (end[0] - start[0]) * i / 12,
                            start[1] + (end[1] - start[1]) * i / 12 - i * (12 - i)) for i in range(13)]
             self.trails.append(points)
-            if self.kind == "pearl":
+            if self.kind in ("pearl", "firefly"):
                 start = end
             damage = self._strike(z, targets[0])
             self.game.burst(*end, 6, color, spread=86, size=4)
@@ -848,7 +848,89 @@ class GardenPlant(Plant):
                     pygame.draw.circle(surf, C.WHITE, points[6], 6)
 
 
+class NightPlant(GardenPlant):
+    """Night seeds use the same hit timing as garden seeds, with a moving moonlit lane."""
+
+    def __init__(self, kind, game, col, row):
+        super().__init__(kind, game, col, row)
+        self.harvest = self.spec.sun_interval / 2
+
+    def update(self, dt):
+        if self.kind == "moonbud" and not self.dead:
+            self.harvest -= dt
+            if self.harvest <= 0:
+                self.game.spawn_sun_from_plant(self)
+                self.harvest += self.spec.sun_interval
+        super().update(dt)
+
+    def feed(self):
+        super().feed()
+        if self.kind == "moonbud":
+            for _ in range(3):
+                self.game.spawn_sun_from_plant(self)
+        elif self.kind == "dreambell":
+            self.attacks = 2
+        elif self.kind == "watchvine":
+            self.hp = min(self.max_hp, self.hp + 800)
+
+    def targets(self):
+        left = self.cx - (C.CELL_W if self.kind == "watchvine" else C.CELL_W / 2)
+        visible = sorted((z for z in self.game.zombies if not z.dead and not z.jumping
+                          and not z.submerged and left <= z.x <= C.SCREEN_W - 8), key=lambda z: z.x)
+        lane = [z for z in visible if z.row == self.row]
+        if self.kind == "starfall":
+            own = lane if self.boost else lane[:1]
+            return [z for z in visible if z.row == self.game.moon_row or z in own]
+        if self.kind == "stardust":
+            return lane if self.boost else [z for z in lane[:1] if z.x <= self.cx + C.CELL_W * 3]
+        if self.kind == "duskfern":
+            return lane if self.boost else [z for z in lane if z.x <= self.cx + C.CELL_W * 4]
+        if self.kind == "watchvine":
+            return [z for z in lane if z.x <= self.cx + C.CELL_W]
+        if self.kind == "eclipse":
+            return sorted(lane, key=lambda z: -z.hp)[:2 if self.boost else 1]
+        if self.kind == "firefly" and lane:
+            chain = lane[:1]
+            while len(chain) < (6 if self.boost else 3):
+                last = chain[-1]
+
+                def distance(z):
+                    return math.hypot((z.x - last.x) / C.CELL_W, z.row - last.row)
+
+                nearest = min((z for z in visible if z not in chain), key=distance, default=None)
+                if nearest is None or distance(nearest) > 1.5:
+                    break
+                chain.append(nearest)
+            return chain
+        return lane[:2 if self.kind == "dreambell" else 1]
+
+    def _strike(self, z, primary):
+        damage = self.spec.damage
+        if self.kind == "moonbud" and z.x <= self.cx + C.CELL_W:
+            damage *= 2
+        elif self.kind == "dreambell":
+            if z is not primary:
+                damage //= 2
+            if self.attacks % 3 == 0:
+                z.rooted = max(z.rooted, 0.6 if z.spec.smash else 1.2)
+        elif self.kind == "watchvine":
+            self.hp = min(self.max_hp, self.hp + 30)
+        elif self.kind == "eclipse":
+            damage += min(150, int(z.hp * 0.06))
+        if self.game.moonlit(self):
+            damage = int(damage * 1.5)
+        before = z.hp
+        z.take_damage(damage, slow=self.kind == "duskfern")
+        return round(before - z.hp)
+
+    def draw(self, surf):
+        if self.game.moonlit(self):
+            pygame.draw.ellipse(surf, (161, 236, 255), (self.cx - 35, self.cy + 28, 70, 15), 2)
+        super().draw(surf)
+
+
 PLANT_CLASSES = {
+    **{key: partial(NightPlant, key) for key in C.NIGHT_PLANTS},
     **{key: partial(GardenPlant, key) for key in C.GARDEN},
     "sunflower": Sunflower,
     "peashooter": Peashooter,

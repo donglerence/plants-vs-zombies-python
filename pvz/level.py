@@ -1,10 +1,10 @@
-"""波次与关卡进度管理：冒险 / 泳池 / 无尽 / 传送带四种模式共用同一个波次管理器。"""
+"""波次与关卡进度管理：冒险、泳池、黑夜、无尽与传送带共用同一个波次管理器。"""
 
 from __future__ import annotations
 
 import random
 
-from . import assets
+from . import assets, config as C
 
 PREP_TIME = 14.0        # 第一波前的准备时间
 CONVEYOR_PREP_TIME = 6.0  # 传送带模式开局无需攒阳光，准备时间更短
@@ -12,7 +12,7 @@ REST_TIME = 8.0         # 两波之间的间隔
 SPAWN_INTERVAL = 2.4    # 普通波次里僵尸的出没间隔
 FLAG_SPAWN_INTERVAL = 1.1  # 大波僵尸的出没间隔
 
-MODES = ("adventure", "endless", "conveyor", "pool")
+MODES = ("adventure", "endless", "conveyor", "pool", "night")
 
 # 冒险模式：12 波，第 5、9、11、12 波是带旗帜的大波
 ADVENTURE_WAVES = [
@@ -33,24 +33,42 @@ ADVENTURE_WAVES = [
 ]
 WAVES = ADVENTURE_WAVES
 ADVENTURE_GAPS = (8, 6, 5, 4.4, 3.8, 3.3, 3, 2.6, 2.3, 2, 1.65, 1.4)
-ADVENTURE_PREP = (36, 34, 32, 30, 29, 28, 27, 26)
 
 
 def adventure_wave(stage: int, index: int, base: dict) -> dict:
-    """按关卡扩充基础波次，重玩时不会累加敌人。"""
+    """Keep a gentle opening, then mix in each stage's featured enemy."""
+    spec = C.STAGES[stage - 1]
+    chapter, local = divmod(stage - 1, C.CHAPTER_SIZE)
     zombies = list(base["zombies"])
+    final = index == spec.waves - 1
     if index == 0:
         if stage >= 3:
             zombies.append("normal")
     else:
         zombies.append("cone" if index >= 2 or stage >= 5 else "normal")
-        if stage >= 4 and index >= 2:
+        if index >= 2 and stage >= 3:
+            zombies.append(spec.focus)
+        if index >= 3 and (chapter or local >= 4):
             zombies.append("pole" if index % 2 == 0 else "cone")
-        if stage >= 6 and index >= 3:
+        if index >= 3 and local >= 6:
             zombies.append("bucket" if index % 2 else "paper")
-    limit = min(len(zombies), 10, 1 + index + (stage - 1) // 2)
-    gap = ADVENTURE_GAPS[index] * (1 - 0.035 * (stage - 1))
-    return {**base, "zombies": zombies, "limit": limit, "gap": gap}
+        if chapter == 1:
+            zombies += ["snorkel"] * (1 + int(index >= 4) + int(index >= 7))
+        if chapter == 2 and index >= 2:
+            zombies.append("paper" if index % 2 else "bucket")
+        if final:
+            # Consecutive stages with the same wave count get a larger finale.
+            repeats = sum(C.STAGES[stage - 1 - n].waves == spec.waves for n in (1, 2) if n <= local)
+            zombies += [spec.focus] * (2 * repeats)
+        if final and stage % 5 == 0 and "flag" not in zombies:
+            zombies.append("flag")
+        if final and stage % C.CHAPTER_SIZE == 0:
+            zombies += ["giant"] * (1 + int(stage == len(C.STAGES)))
+    # The first two waves are staggered even at the end of a chapter.
+    limit = min(len(zombies), 10, 1 + index + min(3, (stage - 1) // 2))
+    gap = max(1.15, ADVENTURE_GAPS[index] * (1 - 0.012 * min(stage - 1, 14) - 0.006 * max(0, stage - 15)))
+    return {"zombies": zombies, "flag": "flag" in zombies, "limit": limit, "gap": gap}
+
 
 # 泳池关卡：10 波后院泳池攻防，潜水僵尸会从水面下潜行接近
 POOL_WAVES = [
@@ -112,6 +130,9 @@ def endless_wave(index: int) -> dict:
 class WaveManager:
     def __init__(self, mode: str = "adventure", wave_count: int | None = None, stage: int = 1):
         self.mode = mode
+        self.campaign = mode in ("adventure", "night")
+        if mode == "night":
+            stage = C.NIGHT_TRIAL
         self.stage = stage
         self.combat_time = 0.0
         self.endless = mode == "endless"
@@ -119,13 +140,17 @@ class WaveManager:
             self.table = CONVEYOR_WAVES
         elif mode == "pool":
             self.table = POOL_WAVES
-        elif mode == "adventure":
+        elif self.campaign:
+            wave_count = C.STAGES[stage - 1].waves if wave_count is None else wave_count
             self.table = [adventure_wave(stage, i, wave) for i, wave in enumerate(ADVENTURE_WAVES[:wave_count])]
         else:
             self.table = ADVENTURE_WAVES
         self.index = -1                 # -1 表示还在准备阶段
         self.snorkel_announced = False
-        self.timer = {"adventure": ADVENTURE_PREP[stage - 1], "pool": 45, "conveyor": CONVEYOR_PREP_TIME}.get(mode, PREP_TIME)
+        if self.campaign:
+            self.timer = C.STAGES[stage - 1].prep
+        else:
+            self.timer = {"pool": 45, "conveyor": CONVEYOR_PREP_TIME}.get(mode, PREP_TIME)
         self.queue: list[str] = []
         self.spawn_timer = 0.0
         self.rest = 0.0
@@ -148,11 +173,11 @@ class WaveManager:
     # ---------------- 查询 ----------------
     @property
     def opening(self) -> bool:
-        return (self.mode == "adventure" and self.index < 2) or (self.mode == "pool" and self.index < 5)
+        return (self.campaign and self.index < 2) or (self.mode == "pool" and self.index < 5)
 
     @property
     def pressure(self) -> float:
-        return min(1.0, self.combat_time / 180) if self.mode == "adventure" else 0.0
+        return min(1.0, self.combat_time / 180) if self.campaign else 0.0
 
     @property
     def wave_number(self) -> int:
@@ -164,8 +189,8 @@ class WaveManager:
 
     @property
     def hp_mult(self) -> float:
-        if self.mode == "adventure":
-            return 1 + 0.02 * (self.stage - 1) + 0.15 * self.pressure
+        if self.campaign:
+            return 1 + 0.01 * (self.stage - 1) + 0.15 * self.pressure
         return 1.0 + 0.05 * max(0, self.index) if self.endless else 1.0
 
     @property
@@ -235,8 +260,8 @@ class WaveManager:
         self.current_size = max(1, len(self.queue))
         random.shuffle(self.queue)
         self.spawn_timer = 0.25
-        if self.mode == "adventure":
-            self.rest = max(3, 8 - 0.5 * (self.stage - 1) - self.index)
+        if self.campaign:
+            self.rest = max(3, 8 - 0.25 * ((self.stage - 1) % C.CHAPTER_SIZE) - self.index)
         else:
             self.rest = 12.0 if self.opening else REST_TIME
         if self._is_flag_wave(self.index):

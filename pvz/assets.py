@@ -518,7 +518,7 @@ def _plant_body(surf, kind, cx, cy, t, hp_ratio, flash, shadow, aux):
     if shadow and kind not in C.WATER_PLANTS:
         rx = 31 if kind in ("wallnut", "cherrybomb", "threepeater") else 27
         _ground_shadow(surf, cx, cy + 43, rx, 8.5)
-    if kind in C.GARDEN:
+    if kind in C.GARDEN or kind in C.NIGHT_PLANTS:
         _draw_garden(surf, kind, cx, cy, t, flash)
     elif kind == "lilypad":
         _draw_lilypad(surf, cx, cy, t, flash)
@@ -1088,7 +1088,59 @@ def _draw_garden(surf, kind, x, y, t, flash):
     oval(0, 15, 6, 21, leaf)
     for side in (-1, 1):
         oval(side * 15, 26, 21, 9, leaf, -side * 0.45)
-    if kind == "needle":
+    if kind == "moonbud":
+        for s in (-1, 1):
+            oval(s * 21, -8, 12, 27, (105, 115, 212), s * 0.75)
+            oval(s * 13, -17, 10, 23, (191, 184, 255), s * 0.45)
+        oval(0, -30, 13, 13, color)
+        oval(5, -34, 10, 10, (84, 72, 162))
+    elif kind == "stardust":
+        for i in range(5):
+            a = i * math.tau / 5
+            oval(26 * math.sin(a), -6 - 26 * math.cos(a), 8, 17, (37, 156, 162), a)
+            shard(33 * math.sin(a), -6 - 33 * math.cos(a), 6, 9, gold)
+    elif kind == "dreambell":
+        oval(0, -26, 25, 10, (142, 104, 211))
+        for s in (-1, 1):
+            oval(s * 25, -17, 12, 15, (151, 110, 227), s * 0.5)
+            oval(s * 29, -8, 13, 6, color, s * 0.4)
+            oval(s * 31, -3, 4, 5, gold)
+        shard(0, -36, 7, 10, C.WHITE)
+    elif kind == "glowlamp":
+        oval(0, -6, 29, 28, (203, 72, 57))
+        oval(0, -35, 7, 10, gold)
+        oval(0, -26, 22, 7, (74, 67, 119))
+        oval(0, 16, 18, 6, (74, 67, 119))
+        for s in (-1, 1):
+            oval(25 * s, -5, 5, 16, gold)
+    elif kind == "duskfern":
+        for s in (-1, 1):
+            for i in range(4):
+                oval(s * (28 - i * 5), 10 - i * 12, 6, 16, (74, 136 + 23 * i, 212), s * 0.95)
+        shard(0, -28, 7, 17, C.WHITE)
+    elif kind == "watchvine":
+        oval(0, -7, 29, 25, (38, 93, 118))
+        for s in (-1, 1):
+            oval(28 * s, 7, 11, 18, (42, 147, 127), s * 0.35)
+            shard(34 * s, -9, 6, 13, color)
+            shard(13 * s, -26, 10, 17, gold)
+    elif kind == "firefly":
+        for s in (-1, 1):
+            oval(23 * s, 3, 13, 23, (80, 189, 165), s * 0.9)
+            oval(18 * s, -19, 8, 20, (166, 227, 126), s * 0.57)
+        for i in range(3):
+            oval((i - 1) * 28, -30 + 5 * math.sin(t * 3 + i), 5, 5, color)
+    elif kind == "eclipse":
+        for i in range(12):
+            a = i * math.pi / 6 + t * 0.2
+            shard(31 * math.sin(a), -5 + 30 * math.cos(a), 7, 11, (233, 112, 86))
+        oval(0, -5, 30, 29, (66, 41, 101))
+        oval(0, -24, 10, 9, gold)
+    elif kind == "starfall":
+        for i in range(-2, 3):
+            oval(i * 14, -12 + 5 * i * i, 11, 25, (116, 89, 209), i * 0.68)
+            shard(i * 17, -37 + 6 * i * i + 3 * math.sin(t * 2 + i), 6, 11, (181, 241, 255))
+    elif kind == "needle":
         for i in range(3):
             oval(0, -27 + i * 13, 12 + i * 9, 15, (39, 138 + i * 14, 82))
         shard(0, -41, 5, 11, gold)
@@ -2222,6 +2274,64 @@ def draw_pool_water(surf: pygame.Surface, t: float) -> None:
             alpha = int(110 * (pulse - 0.55) / 0.45)
             pygame.draw.circle(ov, (236, 250, 255, alpha), (px, py), 2 if i % 3 else 3)
     surf.blit(ov, rect.topleft)
+
+
+def make_night_background(day: pygame.Surface) -> pygame.Surface:
+    """Cache the blue garden and window lights separately from the animated moonlight."""
+    surf = day.copy()
+    surf.fill((88, 119, 191), special_flags=pygame.BLEND_RGB_MULT)
+    surf.fill((6, 10, 42), special_flags=pygame.BLEND_RGB_ADD)
+    rnd = random.Random(31)
+
+    def glow(x, y, radius, color):
+        patch = pygame.Surface((2 * radius, 2 * radius))
+        for r in range(radius, 0, -2):
+            shade = tuple(int(c * (1 - r / radius) ** 2) for c in color)
+            pygame.draw.circle(patch, shade, (radius, radius), r)
+        surf.blit(patch, (x - radius, y - radius), special_flags=pygame.BLEND_RGB_ADD)
+
+    # Moon plaque and warm light shining through the shutters.
+    glow(68, 160, 72, (64, 85, 125))
+    pygame.draw.circle(surf, (32, 38, 84), (68, 160), 34)
+    pygame.draw.circle(surf, (166, 192, 248), (68, 160), 33, 2)
+    pygame.draw.circle(surf, (255, 243, 182), (66, 161), 22)
+    pygame.draw.circle(surf, (32, 38, 84), (75, 154), 20)
+    for x, y in [(78, 151), (86, 164), (68, 159)]:
+        pygame.draw.circle(surf, (202, 236, 255), (x, y), 2)
+    for row in (0, 2):
+        y = int(C.lane_center(row)) + 18
+        glow(104, y + 31, 104, (158, 81, 20))
+        for col in (81, 106):
+            for top in (y + 3, y + 33):
+                _vgrad(surf, (col, top, 21, 26), (255, 174, 78), (255, 239, 155))
+
+    # Border lights stay out of the planting grid.
+    for i in range(11):
+        x = 231 + 85 * i
+        glow(x, 125, 27, (143, 99, 50))
+        pygame.draw.circle(surf, (255, 224, 145), (x, 125), 4)
+    for _ in range(55):
+        x, y = rnd.randint(252, 1090), rnd.choice((132, 706)) + rnd.randint(-6, 6)
+        pygame.draw.circle(surf, rnd.choice(((128, 178, 252), (163, 140, 252))), (x, y), 2)
+    for row in range(C.ROWS):
+        y = C.BOARD_Y + row * C.CELL_H
+        pygame.draw.line(surf, (70, 113, 131), (C.BOARD_X, y), (C.BOARD_RIGHT, y), 1)
+    return surf
+
+
+def draw_moonlight(surf, row, t):
+    y = C.BOARD_Y + row * C.CELL_H
+    lane = pygame.Rect(C.BOARD_X, y + 2, C.BOARD_W, C.CELL_H - 4)
+    surf.fill((24, 39, 68), lane, special_flags=pygame.BLEND_RGB_ADD)
+    pygame.draw.rect(surf, (134, 222, 254), lane, 2, border_radius=9)
+    for i in range(22):
+        x = C.BOARD_X + 14 + (i * 157 + 12 * t) % (C.BOARD_W - 28)
+        fy = y + 55 + 40 * math.sin(i * 4.3 + t * 0.9)
+        pygame.draw.circle(surf, (215, 251, 255), (x, fy), 2 + math.sin(i + t * 3))
+    for i in range(20):
+        x = C.BOARD_X + 8 + (i * 91 + 14 * math.cos(i + t)) % (C.BOARD_W - 16)
+        fy = C.BOARD_Y + 20 + (i * 139 % (C.BOARD_H - 40)) + 12 * math.sin(i + t)
+        pygame.draw.circle(surf, (247, 239, 127), (x, fy), 1.5 + math.cos(i + t * 2))
 
 
 def make_pool_background() -> pygame.Surface:

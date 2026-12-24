@@ -179,17 +179,24 @@ test("inspect locked plants, mix old and new plants, then unlock on win", () => 
   assert.ok(game.unlocked.includes("briar") && !game.unlocked.includes("frostbell"));
 });
 
-test("all eight adventure stages ramp up without exceeding live limits", () => {
+test("all 45 adventure stages ramp up within each chapter and respect live limits", () => {
   let previous;
-  for (let stage = 1; stage <= 8; stage++) {
+  for (let stage = 1; stage <= 45; stage++) {
     game.cleared = stage - 1;
     game.start("adventure");
     game.pickAction("recommend");
     const w = game.waves;
     game.update(100);
     assert.equal(w.combatTime, 0);
-    if (previous) {
-      assert.ok(w.timer < previous.prep && w.total > previous.total);
+    assert.equal(game.stage, stage);
+    assert.equal(game.pool, stage >= 16 && stage <= 30);
+    assert.equal(game.night, stage >= 31);
+    assert.equal(game.isWater(2), game.pool);
+    assert.equal(game.sun, game.pool ? 250 : game.night ? 300 : 200);
+    assert.equal(w.table.some(wave => wave.zombies.includes("snorkel")), game.pool);
+    assert.ok(w.table.every(wave => wave.gap > 0));
+    if (previous && stage !== 16 && stage !== 31) {
+      assert.ok(w.timer <= previous.prep && w.total > previous.total);
       assert.ok(w.table[1].gap < previous.gap);
     }
     previous = {prep: w.timer, total: w.total, gap: w.table[1].gap};
@@ -345,4 +352,154 @@ test("saved adventure tiers grant four new land cards per clear", () => {
     assert.equal(game.unlocked.length, Math.min(6 + 4 * cleared, 34));
     assert.ok(game.unlocked.includes("clover") && !game.unlocked.includes("bubble"));
   }
+});
+
+test("adventure unlocks both terrain decks, carries old saves past 8 and stops at 45", () => {
+  game.cleared = 0;
+  game.start("adventure");
+  for (let stage = 1; stage <= 45; stage++) {
+    assert.equal(game.stage, stage);
+    assert.equal(game.cleared, stage - 1);
+    assert.ok(game.deck.every(k => game.unlocked.includes(k)));
+    if (stage === 16) {
+      assert.deepEqual(game.unlocked.slice(34), ["lilypad", "sparkreed", "shellroot"]);
+      assert.ok(game.deck.includes("sparkreed"));
+    }
+    if (stage === 31) {
+      assert.deepEqual(game.unlocked.slice(34), ["moonbud", "stardust", "dreambell"]);
+      assert.ok(game.deck.includes("moonbud"));
+      game.toggleCard("starfall");
+      assert.ok(!game.deck.includes("starfall"));
+    }
+    if (stage === 30 || stage === 45) assert.deepEqual(game.unlocked, game.catalog);
+    game.pickAction("recommend");
+    game.beginBattle();
+    game.win();
+    if (stage === 1) assert.equal(game.reward, "mine");
+    assert.equal(game.save.cleared, stage);
+    if ([15, 30, 45].includes(stage)) game.draw();
+    if (stage === 8) game.start("adventure");
+    else game.start();
+  }
+  assert.equal(game.latestStage, 45);
+  assert.equal(game.stage, 45);
+  game.chooseStage(15);
+  game.beginBattle();
+  game.win();
+  assert.equal(game.reward, null);
+  assert.equal(game.cleared, 45);
+});
+
+test("map locks unopened stages and restores chapter lineups", () => {
+  game.cleared = 30;
+  game.start("adventure");
+  game.toggleCard("moonbud");
+  game.onKeyDown("KeyG");
+  game.draw();
+  game.onPointerDown(168, 519);
+  assert.ok(game.mapOpen && game.stage === 31);
+  for (const [y, scene] of [[366, "pool"], [213, "lawn"], [519, "night"]]) {
+    game.onPointerDown(96, y);
+    assert.ok(!game.mapOpen);
+    assert.equal(game.scene, scene);
+    assert.ok(game.deck.every(k => game.unlocked.includes(k)));
+    if (!game.night) game.onPointerDown(700, 675);
+  }
+  assert.deepEqual(game.deck, ["moonbud"]);
+  assert.equal(game.cleared, 30);
+});
+
+function deployNight(key, extra = []) {
+  game.start("night");
+  for (const seed of [key, ...extra]) game.toggleCard(seed);
+  game.beginBattle();
+  game.selectSeed(key);
+  assert.ok(game.tryPlant(3, 2));
+  return game.grid[2][3];
+}
+
+test("night trial has no sky sun, pauses moon movement and leaves saves alone", () => {
+  game.cleared = 8;
+  game.toMenu();
+  game.onKeyDown("Digit5");
+  assert.equal(game.catalog.length, 43);
+  assert.ok(game.unlocked.includes("starfall") && !game.unlocked.includes("lilypad"));
+  game.pickAction("recommend");
+  game.beginBattle();
+  for (let i = 0; i < 48; i++) game.update(0.25);
+  assert.equal(game.suns.length, 0);
+  assert.equal(game.moonRow, 1);
+  game.state = "paused";
+  game.update(12);
+  assert.equal(game.moonRow, 1);
+  const p = deployNight("moonbud");
+  for (let i = 0; i < 16; i++) game.update(0.25);
+  assert.equal(game.suns.length, 1);
+  game.collectSun(game.suns[0]);
+  assert.equal(game.sun, 275);
+  for (let i = 0; i < 32; i++) game.update(0.25);
+  assert.equal(game.suns.length, 1);
+  game.food = 1;
+  game.useFood(p.col, p.row);
+  assert.equal(game.suns.length, 4);
+  assert.equal(p.boost, 6);
+  game.win();
+  assert.equal(game.cleared, 8);
+});
+
+const nightHits = {
+  moonbud: [28, 0, 0, 0, 0], stardust: [24, 0, 0, 0, 0], dreambell: [32, 16, 0, 0, 0],
+  glowlamp: [60, 0, 0, 0, 0], duskfern: [50, 50, 50, 0, 0], watchvine: [44, 44, 0, 0, 0],
+  firefly: [60, 60, 0, 60, 0], eclipse: [0, 0, 200, 0, 0], starfall: [76, 0, 0, 0, 76],
+};
+for (const [key, damage] of Object.entries(nightHits)) {
+  test(key + " survives every biting offset at the final stage's peak HP", () => {
+    for (const dx of [-32, -18, 0, 62]) {
+      const p = deployNight(key);
+      const z = spawnAt(p, dx, p.row, "normal");
+      z.hp = z.maxHp = 318;
+      game.update(0.05);
+      assert.ok(z.hp < z.maxHp);
+      for (let i = 1; i < 400; i++) game.update(0.05);
+      assert.ok(z.dead && !p.dead, "failed at " + dx);
+    }
+  });
+
+  test(key + " night targets, damage, special effects and plant food", () => {
+    const p = deployNight(key);
+    p.hp -= 100;
+    for (const [dx, row] of [[70, 2], [90, 2], [240, 2], [120, 3], [180, 0]]) {
+      spawnAt(p, dx, row, dx === 240 ? "giant" : "normal");
+    }
+    game._gardenAttack(p, 0.05);
+    assert.deepEqual(game.zombies.map(z => z.maxHp - z.hp), damage);
+    assert.equal(game.zombies[0].slow > 0, key === "duskfern");
+    assert.equal(p.hp, p.maxHp - (key === "watchvine" ? 40 : 100));
+    game.food = 1;
+    game.useFood(p.col, p.row);
+    game._gardenAttack(p, 0.05);
+    assert.equal(game.zombies[0].rooted > 0, key === "dreambell");
+    if (key === "stardust") assert.ok(game.zombies[2].hp < game.zombies[2].maxHp);
+    game.draw();
+  });
+}
+
+test("moonlight and a nearby lamp do not stack, plant food lights other lanes", () => {
+  const p = deployNight("stardust", ["glowlamp", "moonbud"]);
+  game.selectSeed("glowlamp");
+  assert.ok(game.tryPlant(2, 1));
+  const z = spawnAt(p, 130, p.row, "normal");
+  game._gardenAttack(p, 0.05);
+  assert.equal(z.maxHp - z.hp, 36);
+  game.elapsed = 24;
+  game._gardenAttack(p, 1);
+  assert.equal(z.maxHp - z.hp, 72);
+  game.elapsed = 60;
+  assert.equal(game.moonRow, 0);
+  game.selectSeed("moonbud");
+  assert.ok(game.tryPlant(0, 4));
+  assert.ok(!game.moonlit(game.grid[4][0]));
+  game.food = 1;
+  game.useFood(2, 1);
+  assert.ok(game.moonlit(game.grid[4][0]));
 });

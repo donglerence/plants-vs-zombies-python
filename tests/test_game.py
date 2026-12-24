@@ -117,17 +117,17 @@ class GameTestCase(unittest.TestCase):
             self.assertEqual(Game._load_save()["cleared"], 8)
             restored = Game()
             restored.start("adventure")
-            self.assertEqual(restored.stage, 8)
+            self.assertEqual(restored.stage, 9)
             self.assertEqual(restored.cleared, 8)
             self.assertEqual(restored.save["endless_score"], 99)
             self.assertEqual(set(g.unlocked), set(C.LAND_PLANT_ORDER))
             g.start()
-            self.assertEqual(g.stage, 8)
+            self.assertEqual(g.stage, 9)
 
     def test_picker_limits_and_mode_isolation(self):
         g = self.g
         g.cleared = 0
-        for mode, cap in [("pool", 8), ("endless", 6)]:
+        for mode, cap in [("pool", 8), ("night", 8), ("endless", 6)]:
             g.start(mode)
             for key in g.catalog:
                 g.toggle_card(key)
@@ -446,7 +446,8 @@ class GameTestCase(unittest.TestCase):
         g = self.g
         g.start("pool")
         self.assertEqual(len(g.catalog), 43)
-        self.assertEqual(set(g.catalog), set(C.GUIDE))
+        self.assertEqual(set(C.PLANT_ORDER), set(C.GUIDE))
+        self.assertEqual(set(g.catalog), set(C.LAND_PLANT_ORDER + C.WATER_PLANTS))
         for i, key in enumerate(g.catalog):
             rect = ui.pick_rect(i)
             self.assertTrue(g.screen.get_rect().contains(rect))
@@ -860,13 +861,21 @@ class GameTestCase(unittest.TestCase):
     def test_adventure_stage_pacing_and_spawn_limits(self):
         g = self.g
         previous = None
-        for stage in range(1, 9):
+        self.assertEqual(len(C.STAGES), 45)
+        for stage in range(1, 46):
             g.cleared = stage - 1
             self.battle("adventure")
+            if stage in (1, 16, 31):
+                previous = None
+            self.assertEqual(g.pool, 16 <= stage <= 30)
+            self.assertEqual(g.night, stage >= 31)
+            self.assertEqual(any("snorkel" in w["zombies"] for w in g.waves.table), g.pool)
+            self.assertEqual(g.is_water(2), g.pool)
+            self.assertEqual(g.sun, 250 if g.pool else 300 if g.night else 200)
             w = g.waves
             self.assertEqual(w.wave_count, C.STAGE_WAVES[stage - 1])
             if previous:
-                self.assertLess(w.timer, previous[0])
+                self.assertLessEqual(w.timer, previous[0])
                 self.assertGreater(w.total, previous[1])
                 self.assertLess(w.table[1]["gap"], previous[2])
             previous = (w.timer, w.total, w.table[1]["gap"])
@@ -875,6 +884,7 @@ class GameTestCase(unittest.TestCase):
             self.assertEqual(len(w.queue), 1 if stage <= 2 else 2)
             for i, wave in enumerate(w.table):
                 self.assertEqual(w.index, i)
+                self.assertGreater(wave["gap"], 0)
                 for _ in range(wave["limit"]):
                     w.update(10, g)
                 w.update(1, g)
@@ -891,6 +901,159 @@ class GameTestCase(unittest.TestCase):
                 w.update(w.rest, g)
             self.assertTrue(w.finished)
             self.assertEqual(w.progress, 1)
+
+    def test_campaign_rewards_and_chapter_transitions(self):
+        g = self.g
+        g.cleared = 0
+        g.start("adventure")
+        for stage in range(1, 46):
+            self.assertEqual((g.stage, g.cleared), (stage, stage - 1))
+            self.assertTrue(set(g.cards()).issubset(g.unlocked))
+            if stage == 16:
+                self.assertEqual(set(g.unlocked) - set(C.LAND_PLANT_ORDER), {"lilypad", "sparkreed", "shellroot"})
+                self.assertIn("sparkreed", g.cards())
+            if stage == 31:
+                self.assertEqual(set(g.unlocked) - set(C.LAND_PLANT_ORDER), {"moonbud", "stardust", "dreambell"})
+                self.assertIn("moonbud", g.cards())
+                g.toggle_card("starfall")
+                self.assertNotIn("starfall", g.cards())
+            if stage in (30, 45):
+                self.assertEqual(set(g.unlocked), set(g.catalog))
+            g.pick_action("recommend")
+            g.begin_battle()
+            g.win()
+            self.assertEqual(g.save["cleared"], stage)
+            if stage in (15, 30, 45):
+                g.draw()
+            g.start()
+        self.assertEqual((g.stage, g.latest_stage), (45, 45))
+        g.choose_stage(15)
+        g.begin_battle()
+        g.win()
+        self.assertIsNone(g.reward)
+        self.assertEqual(g.cleared, 45)
+
+    def test_stage_map_locks_and_remembers_chapter_decks(self):
+        g = self.g
+        g.cleared = 30
+        g.start("adventure")
+        g.toggle_card("moonbud")
+        g.on_key(pygame.K_g)
+        g.draw()
+        g.on_mouse_down(ui.stage_rect(32).center, 1)
+        self.assertTrue(g.map_open)
+        self.assertEqual(g.stage, 31)
+        for stage, scene in ((16, "pool"), (1, "lawn"), (31, "night")):
+            g.on_mouse_down(ui.stage_rect(stage).center, 1)
+            self.assertFalse(g.map_open)
+            self.assertEqual((g.stage, g.scene), (stage, scene))
+            self.assertTrue(set(g.cards()).issubset(g.unlocked))
+            if stage != 31:
+                g.on_mouse_down(ui.pick_buttons(g)["map"].center, 1)
+        self.assertEqual(g.cards(), ["moonbud"])
+        self.assertEqual(g.cleared, 30)
+
+    def night_plant(self, key):
+        g = self.g
+        g.start("night")
+        g.toggle_card(key)
+        g.begin_battle()
+        g.select_seed(key)
+        self.assertTrue(g.try_plant(3, 2))
+        return g.grid[2][3]
+
+    def test_night_plants_fight_at_all_biting_offsets(self):
+        g = self.g
+        for key in C.NIGHT_PLANTS:
+            for dx in (-32, -18, 0, 62):
+                with self.subTest(key=key, dx=dx):
+                    p = self.night_plant(key)
+                    z = Zombie(g, "normal", 2, hp_mult=1.59)
+                    z.x = p.cx + dx
+                    g.zombies.append(z)
+                    self.tick(1, fps=20)
+                    self.assertLess(z.hp, z.max_hp)
+                    self.tick(19, fps=20)
+                    self.assertTrue(z.dead)
+                    self.assertFalse(p.dead)
+
+    def test_night_production_and_moonlight(self):
+        g = self.g
+        g.to_menu()
+        g.on_key(pygame.K_5)
+        self.assertEqual(g.catalog, C.NIGHT_CATALOG)
+        g.pick_action("recommend")
+        g.begin_battle()
+        self.tick(12, fps=4)
+        self.assertFalse(g.suns)
+        self.assertEqual(g.moon_row, 1)
+        g.state = "paused"
+        self.tick(12, fps=4)
+        self.assertEqual(g.moon_row, 1)
+        p = self.night_plant("moonbud")
+        self.tick(4, fps=4)
+        self.assertEqual(len(g.suns), 1)
+        g.collect_sun(g.suns[0])
+        self.assertEqual(g.sun, 275)
+        self.tick(8, fps=4)
+        self.assertEqual(len(g.suns), 1)
+        g.food = 1
+        g.use_food(p.col, p.row)
+        self.assertEqual(len(g.suns), 4)
+        self.assertEqual(p.boost, 6)
+
+    def test_night_hits_and_special_effects(self):
+        g = self.g
+        patterns = {
+            "moonbud": [28, 0, 0, 0, 0],
+            "stardust": [24, 0, 0, 0, 0],
+            "dreambell": [32, 16, 0, 0, 0],
+            "glowlamp": [60, 0, 0, 0, 0],
+            "duskfern": [50, 50, 50, 0, 0],
+            "watchvine": [44, 44, 0, 0, 0],
+            "firefly": [60, 60, 0, 60, 0],
+            "eclipse": [0, 0, 200, 0, 0],
+            "starfall": [76, 0, 0, 0, 76],
+        }
+        for key, damage in patterns.items():
+            with self.subTest(key=key):
+                p = self.night_plant(key)
+                p.hp -= 100
+                for dx, row in ((70, 2), (90, 2), (240, 2), (120, 3), (180, 0)):
+                    z = Zombie(g, "giant" if dx == 240 else "normal", row)
+                    z.x = p.cx + dx
+                    g.zombies.append(z)
+                p.update(0.05)
+                self.assertEqual([z.max_hp - z.hp for z in g.zombies], damage)
+                self.assertEqual(g.zombies[0].slow > 0, key == "duskfern")
+                self.assertEqual(p.hp, p.max_hp - (40 if key == "watchvine" else 100))
+                g.food = 1
+                g.use_food(p.col, p.row)
+                p.update(0.05)
+                self.assertEqual(g.zombies[0].rooted > 0, key == "dreambell")
+                if key == "stardust":
+                    self.assertLess(g.zombies[2].hp, g.zombies[2].max_hp)
+                g.draw()
+
+    def test_lamp_and_moonlight_do_not_stack(self):
+        g = self.g
+        p = self.night_plant("stardust")
+        self.assertTrue(self.plant(2, 1, "glowlamp"))
+        z = Zombie(g, "normal", p.row)
+        z.x = p.cx + 130
+        g.zombies.append(z)
+        p.update(0.05)
+        self.assertEqual(z.max_hp - z.hp, 36)
+        g.elapsed = 24
+        p.update(1)
+        self.assertEqual(z.max_hp - z.hp, 72)
+        g.elapsed = 60
+        self.assertEqual(g.moon_row, 0)
+        self.assertTrue(self.plant(0, 4, "moonbud"))
+        self.assertFalse(g.moonlit(g.grid[4][0]))
+        g.food = 1
+        g.use_food(2, 1)
+        self.assertTrue(g.moonlit(g.grid[4][0]))
 
     def test_adventure_pressure_pauses_and_caps(self):
         g = self.g

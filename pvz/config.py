@@ -128,7 +128,17 @@ BLOOMS = (
     "bubble", "whirl", "coral", "anchor",
 )
 GARDEN = ("needle", "briar", "frostbell", "ember", "prism", "siphon", "fan", "hammer", "tide", "pearl") + BLOOMS
+NIGHT_PLANTS = ("moonbud", "stardust", "dreambell", "glowlamp", "duskfern", "watchvine", "firefly", "eclipse", "starfall")
 GARDEN_COLORS = {
+    "moonbud": (255, 228, 149),
+    "stardust": (163, 244, 237),
+    "dreambell": (199, 157, 255),
+    "glowlamp": (255, 176, 93),
+    "duskfern": (125, 199, 252),
+    "watchvine": (128, 208, 152),
+    "firefly": (222, 246, 115),
+    "eclipse": (242, 133, 175),
+    "starfall": (142, 156, 255),
     "clover": (139, 200, 71),
     "twin": (146, 175, 247),
     "medic": (255, 229, 135),
@@ -161,14 +171,16 @@ GARDEN_COLORS = {
     "pearl": (239, 162, 244),
 }
 WATER_PLANTS = ("lilypad", "sparkreed", "bubble", "shellroot", "anchor", "tide", "coral", "pearl", "whirl")
-PLANT_ORDER = (
+LAND_PLANT_ORDER = (
     "sunflower", "peashooter", "wallnut", "needle", "briar", "mine", "clover", "twin",
     "medic", "gust", "snowpea", "frostbell", "velvet", "repeater", "flurry", "drum",
     "hammer", "moss", "chomper", "ivy", "siphon", "quake", "lance", "acid",
     "cherrybomb", "ember", "comet", "prism", "blade", "jalapeno", "threepeater", "fan",
     "scout", "hive",
-) + WATER_PLANTS
-LAND_PLANT_ORDER = tuple(key for key in PLANT_ORDER if key not in WATER_PLANTS)
+)
+POOL_CATALOG = LAND_PLANT_ORDER + WATER_PLANTS
+NIGHT_CATALOG = LAND_PLANT_ORDER + NIGHT_PLANTS
+PLANT_ORDER = POOL_CATALOG + NIGHT_PLANTS
 
 # Keep existing save progress. Two additional land plants per tier, starting at tier zero.
 REWARDS = ("mine", "snowpea", "cherrybomb", "repeater", "chomper", "threepeater", "jalapeno")
@@ -176,15 +188,152 @@ UNLOCK_STAGE = {key: i for i, key in enumerate(REWARDS, 1)}
 UNLOCK_STAGE.update({key: i for i, key in enumerate(GARDEN[:8])})
 UNLOCK_STAGE.update({key: i // 2 for i, key in enumerate(BLOOMS) if key not in WATER_PLANTS})
 
+UNLOCK_STAGE.update({
+    "lilypad": 15,
+    "sparkreed": 15,
+    "shellroot": 15,
+    "bubble": 16,
+    "tide": 18,
+    "anchor": 20,
+    "pearl": 22,
+    "coral": 25,
+    "whirl": 28,
+    "moonbud": 30,
+    "stardust": 30,
+    "dreambell": 30,
+    "glowlamp": 31,
+    "duskfern": 33,
+    "watchvine": 35,
+    "firefly": 37,
+    "eclipse": 39,
+    "starfall": 42,
+})
+
 
 def stage_rewards(stage):
     return [key for key, tier in UNLOCK_STAGE.items() if tier == stage]
 
 
-STAGE_WAVES = (2, 3, 4, 5, 6, 7, 9, 12)
+@dataclass(frozen=True)
+class Stage:
+    name: str
+    waves: int
+    prep: int
+    focus: str  # Enemy that reinforces later waves
+
+
+STAGES = (
+    # 1–15 常规
+    Stage("篱笆初守", 2, 36, "normal"),
+    Stage("岔路来客", 3, 34, "normal"),
+    Stage("橙帽小队", 4, 33, "cone"),
+    Stage("越过篱笆", 5, 32, "pole"),
+    Stage("纸上风暴", 5, 31, "paper"),
+    Stage("铁桶上阵", 6, 30, "bucket"),
+    Stage("撑杆接力", 6, 29, "pole"),
+    Stage("街口急报", 7, 28, "paper"),
+    Stage("路障方阵", 7, 28, "cone"),
+    Stage("铁皮先锋", 8, 27, "bucket"),
+    Stage("疾跑小队", 8, 27, "pole"),
+    Stage("碎报追击", 9, 26, "paper"),
+    Stage("重甲压境", 9, 26, "bucket"),
+    Stage("跨栏冲刺", 10, 25, "pole"),
+    Stage("庭院巨影", 10, 25, "bucket"),
+    # 16–30 泳池
+    Stage("初入浅水", 5, 42, "snorkel"),
+    Stage("浮板来客", 5, 40, "cone"),
+    Stage("水下伏击", 6, 39, "snorkel"),
+    Stage("两岸飞跃", 6, 38, "pole"),
+    Stage("铁桶渡口", 7, 37, "bucket"),
+    Stage("潜流突袭", 7, 36, "snorkel"),
+    Stage("岸边急报", 8, 35, "paper"),
+    Stage("泳道接力", 8, 34, "pole"),
+    Stage("暗礁潮声", 9, 33, "snorkel"),
+    Stage("铠甲渡河", 9, 32, "bucket"),
+    Stage("水花四溅", 10, 31, "cone"),
+    Stage("雨中狂奔", 10, 30, "paper"),
+    Stage("深水潜航", 11, 29, "snorkel"),
+    Stage("池畔重围", 11, 28, "bucket"),
+    Stage("潮汐决战", 12, 28, "snorkel"),
+    # 31–45 黑夜
+    Stage("月光初照", 6, 42, "normal"),
+    Stage("林间夜跑", 6, 40, "pole"),
+    Stage("灯下急报", 7, 39, "paper"),
+    Stage("星光路障", 7, 38, "cone"),
+    Stage("午夜铁骑", 8, 37, "bucket"),
+    Stage("翻墙夜客", 8, 36, "pole"),
+    Stage("风吹残页", 9, 35, "paper"),
+    Stage("微光迷阵", 9, 34, "cone"),
+    Stage("流星之夜", 10, 33, "pole"),
+    Stage("暮色重甲", 10, 32, "bucket"),
+    Stage("残月追击", 10, 31, "paper"),
+    Stage("巨影叩门", 11, 30, "bucket"),
+    Stage("极夜冲锋", 11, 29, "pole"),
+    Stage("破晓之前", 12, 28, "paper"),
+    Stage("守到天明", 12, 27, "bucket"),
+)
+STAGE_WAVES = tuple(stage.waves for stage in STAGES)
+CHAPTER_SIZE = 15
+NIGHT_TRIAL = 34
+MOON_PERIOD = 12
+
+
+def chapter(stage: int) -> str:
+    return ("lawn", "pool", "night")[(stage - 1) // CHAPTER_SIZE]
+
+
+
 POOL_RECOMMENDED = ("sunflower", "peashooter", "wallnut", "lilypad", "sparkreed", "shellroot", "snowpea", "cherrybomb")
 
+NIGHT_PICKS = ("moonbud", "stardust", "dreambell", "glowlamp", "eclipse", "starfall", "firefly", "watchvine", "duskfern", "needle", "wallnut", "hammer", "cherrybomb", "frostbell")
+ADVENTURE_POOL_PICKS = ("sunflower", "needle", "wallnut", "sparkreed", "shellroot", "lilypad", "coral", "tide", "pearl", "cherrybomb", "hammer")
+
 PLANTS: dict[str, PlantSpec] = {
+    "moonbud": PlantSpec(
+        "moonbud", "月酿花", "Moon Nectar", "每1.4秒打14，一格内翻倍。每8秒产25阳光，首次4秒。",
+        "25 sun every 8s. Double damage up close.", cost=50, cooldown=6, hp=660,
+        fire_interval=1.4, damage=14, sun_interval=8, sun_amount=25,
+    ),
+    "stardust": PlantSpec(
+        "stardust", "星屑草", "Star Grass", "每0.85秒打24，射程3格。",
+        "Free short-range fire within 3 tiles.", cost=0, cooldown=9, hp=460,
+        fire_interval=0.85, damage=24,
+    ),
+    "dreambell": PlantSpec(
+        "dreambell", "眠铃兰", "Dream Bells", "每1.8秒打前两只32和16。第三击定身1.2秒，巨人减半。",
+        "Hits two (32/16), roots every 3rd shot.", cost=100, cooldown=7, hp=640,
+        fire_interval=1.8, damage=32,
+    ),
+    "glowlamp": PlantSpec(
+        "glowlamp", "夜灯笼", "Lamp Bloom", "每1.25秒打40。周围九宫格的夜生植物持续获得月光加成。",
+        "Lights a 3x3 area and shoots forward.", cost=100, cooldown=9, hp=700,
+        fire_interval=1.25, damage=40,
+    ),
+    "duskfern": PlantSpec(
+        "duskfern", "暮雾蕨", "Mist Fern", "每1.6秒扫过前方4格，各打50并减速3秒。",
+        "Slows every foe up to 4 tiles ahead.", cost=125, cooldown=9, hp=560,
+        fire_interval=1.6, damage=50,
+    ),
+    "watchvine": PlantSpec(
+        "watchvine", "夜巡藤", "Watch Vine", "每1.1秒扫击前后各一格，每命中一只打44并回血30。",
+        "Hits both sides and heals 30 per foe.", cost=150, cooldown=14, hp=2000,
+        fire_interval=1.1, damage=44,
+    ),
+    "firefly": PlantSpec(
+        "firefly", "流萤兰", "Glow Orchid", "每1.5秒从同行出发，就近跨行连击最多3只，各60。",
+        "Chains up to three hits across lanes.", cost=175, cooldown=10, hp=460,
+        fire_interval=1.5, damage=60,
+    ),
+    "eclipse": PlantSpec(
+        "eclipse", "蚀月葵", "Eclipse", "每2秒打50，另扣当前生命6%，额外伤害上限150。",
+        "Drains up to 150 extra HP per hit.", cost=175, cooldown=10, hp=520,
+        fire_interval=2, damage=50,
+    ),
+    "starfall": PlantSpec(
+        "starfall", "星瀑莲", "Starfall", "每1.9秒打同行首敌，另扫射月光行前方所有敌人，各76。",
+        "Fires ahead and sweeps the moonlit lane.", cost=225, cooldown=12, hp=480,
+        fire_interval=1.9, damage=76,
+    ),
     "clover": PlantSpec(
         "clover", "追光草", "Sun Clover", "每秒打25，累计命中4次掉落25阳光。",
         "Every fourth hit drops 25 sun.", cost=100, cooldown=7, hp=550,
@@ -394,6 +543,15 @@ PLANTS: dict[str, PlantSpec] = {
 
 # 技能、布阵建议、能量豆效果
 GUIDE = {
+    "moonbud": ["每1.4秒打14，一格内翻倍。\n每8秒产25阳光，首次4秒。", "开局在后排种两株，积攒阳光。", "立即产75阳光，6秒三倍攻速。"],
+    "stardust": ["每0.85秒打24，射程3格。", "不消耗阳光，前排补防。", "6秒三倍攻速，贯穿整行前方。"],
+    "dreambell": ["每1.8秒打前两只32和16。\n第三击定身1.2秒，巨人减半。", "在长路延缓敌群，保护前排。", "下次定身，6秒三倍攻速。"],
+    "glowlamp": ["每1.25秒打40。周围九宫格的\n夜生植物持续获得月光加成。", "放在夜生植物中间，\n月光加成不叠加。", "6秒全场补光，自身三倍攻速。"],
+    "duskfern": ["每1.6秒扫过前方4格，\n各打50并减速3秒。", "放在中段，配合雪绒球。", "6秒三倍攻速，覆盖整行前方。"],
+    "watchvine": ["每1.1秒扫击前后各一格，\n每命中一只打44并回血30。", "摆在前排，能回头打越过的敌人。", "回复800生命，6秒三倍攻速。"],
+    "firefly": ["每1.5秒从同行出发，\n就近跨行连击最多3只，各60。", "等敌人聚到一起，跳跃距离1.5格。", "6秒三倍攻速，可连击6只。"],
+    "eclipse": ["每2秒打50，另扣当前生命6%，\n额外伤害上限150。", "优先攻击同行血量最高的敌人。", "6秒三倍攻速，同时锁定两只。"],
+    "starfall": ["每1.9秒打同行首敌，另扫射\n月光行前方所有敌人，各76。", "留意月光行，同一敌人只命中一次。", "6秒三倍攻速，额外扫射自身行。"],
     "clover": ["每秒打25，累计命中4次\n掉落25阳光。", "守在连续来敌的路上，\n边战斗边补阳光。", "额外产出50阳光，\n6秒内三倍攻速。"],
     "twin": ["每秒向前后各打一个目标，\n各36伤害。", "种在中段，回头打漏网敌人。", "立即刷新，6秒内三倍攻速。"],
     "medic": ["每1.2秒打36，命中时给\n附近一株植物回复45点。", "靠近前排，优先救治九宫格\n内血量比例最低的植物。", "九宫格内各治愈200，\n6秒内三倍攻速。"],
@@ -478,7 +636,7 @@ ZOMBIES: dict[str, ZombieSpec] = {
 # 中文 / English，若系统缺少中文字体会自动使用英文
 TEXTS: dict[str, tuple[str, str]] = {
     "title": ("植物大战僵尸", "PLANTS vs. ZOMBIES"),
-    "subtitle": ("经典庭院与泳池防线 · 2.5D 重制版", "Classic Lawn & Pool · 2.5D Remastered"),
+    "subtitle": ("庭院 · 泳池 · 月夜  /  45 关冒险", "Lawn · Pool · Night / 45 stages"),
     "start": ("开始游戏", "START GAME"),
     "menu_hint": ("守卫前院与泳池，绝不能让僵尸闯进家门！", "Defend the lawn and pool — don't let the zombies eat your brains!"),
     "ctrl1": ("点击收集阳光 · 选卡种植物 · 右键取消", "Click sun · pick card · plant on lawn"),
@@ -506,11 +664,13 @@ TEXTS: dict[str, tuple[str, str]] = {
     "mode_adventure": ("冒险模式", "ADVENTURE"),
     "mode_endless": ("无尽生存", "SURVIVAL: ENDLESS"),
     "mode_conveyor": ("传送带关卡", "CONVEYOR-BELT"),
+    "mode_night": ("黑夜试炼", "NIGHT TRIAL"),
+    "night_prep": ("黑夜没有天降阳光，月光行的夜生植物伤害提升50%", "Plant Moon Nectar. No falling sun. Moonlit night plants deal +50% damage."),
     "mode_pool": ("泳池关卡", "POOL PARTY"),
-    "mode_adventure_desc": ("8 关庭院冒险\n闯关解锁植物", "8 stages\nUnlock seeds"),
+    "mode_adventure_desc": ("45 关三章冒险\n闯关解锁植物", "45 stages\nUnlock seeds"),
     "mode_endless_desc": ("尸潮逐波强化\n挑战最高纪录", "Relentless waves\nBeat your best record"),
     "mode_conveyor_desc": ("无需阳光\n传送带随机发卡", "No sun needed\nRandom seed packets"),
-    "mode_pool_desc": ("后院泳池夜战\n睡莲渡水 · 潜水僵尸", "Backyard pool\nLily Pads · Snorkel Zombies"),
+    "mode_pool_desc": ("后院泳池挑战\n睡莲渡水 · 潜水僵尸", "Backyard pool\nLily Pads · Snorkel Zombies"),
     "pool_prep": ("芦苇远程电击，贝壳藻近身反击，睡莲承托植物", "Spark Reeds hit divers. Shellroots fight back!"),
     "snorkel_wave": ("潜水来袭！用电光芦苇，或等它浮出水面", "Use Spark Reeds or wait for divers to surface"),
     "best": ("最高纪录：第 {wave} 波 · {score} 分", "Best: Wave {wave} · {score} pts"),
@@ -538,6 +698,15 @@ def text(key: str, lang: str = "zh", **kwargs) -> str:
     return raw.format(**kwargs) if kwargs else raw
 
 FOOD_EN = {
+    "moonbud": "75 sun and triple speed for 6s.",
+    "stardust": "Piercing lane shots at triple speed for 6s.",
+    "dreambell": "Root next hit, triple speed for 6s.",
+    "glowlamp": "Light all rows and triple speed for 6s.",
+    "duskfern": "Full lane and triple speed for 6s.",
+    "watchvine": "Heal 800 and triple speed for 6s.",
+    "firefly": "Six targets and triple speed for 6s.",
+    "eclipse": "Two targets and triple speed for 6s.",
+    "starfall": "Also sweeps own lane at triple speed for 6s.",
     "clover": "Drops 50 sun. Triple rate for 6s.",
     "medic": "Heals nearby plants for 200. Triple rate for 6s.",
     "drum": "Next shot blasts. Triple rate for 6s.",
