@@ -1126,6 +1126,117 @@ def _draw_garden(surf, kind, x, y, t, flash):
             for i in range(3):
                 oval(side * (29 + 4 * math.sin(i + t)), 12 - 16 * i, 8, 12, (44, 162, 175))
         oval(0, -28, 10, 12, (114, 245, 231))
+    elif kind == "clover":
+        for s in (-1, 1):
+            oval(22*s,-15,15,17,leaf,-s*0.5)
+            oval(12*s,-29,13,15,color,s*0.55)
+        oval(0,-25,8,8,gold)
+    elif kind == "twin":
+        for s in (-1, 1):
+            oval(24*s,-11,12,20,(87,99,185),-s*0.6)
+            oval(31*s,-14,8,12,color,-s*0.6)
+            shard(17*s,-31,6,10,gold)
+    elif kind == "medic":
+        for i in range(9):
+            a = i*2*math.pi/9
+            oval(26*math.cos(a),-4+26*math.sin(a),13,12,C.WHITE)
+        oval(0,-31,5,12,(230,79,96))
+        oval(0,-31,12,5,(230,79,96))
+    elif kind == "gust":
+        for i in range(4):
+            a = i*math.pi/2+t*2
+            oval(25*math.cos(a),-4+25*math.sin(a),10,19,(51,156,147),a+1)
+            oval(32*math.cos(a),-4+32*math.sin(a),7,9,color)
+    elif kind == "flurry":
+        for i in (-1, 0, 1):
+            oval(18*i,-23+8*i*i,14,14,(186,46,97))
+            shard(24*i,-32+9*i*i,7,10,gold)
+    elif kind == "drum":
+        oval(0,-12,32,21,(182,61,37))
+        oval(0,-23,32,10,(255,216,120))
+        for s in (-1, 1):
+            oval(29*s,-4,4,21,gold,s*0.5)
+            oval(37*s,-22,7,7,(215,88,43))
+    elif kind == "scout":
+        for i in range(8):
+            a = i*math.pi/4
+            shard(28*math.cos(a),-5+27*math.sin(a),9,12,(244,138,45))
+        oval(0,-24,22,10,(94,65,53))
+        oval(7,-27,9,9,(81,206,229))
+    elif kind == "ivy":
+        for s in (-1, 1):
+            oval(25*s,0,7,25,(55,127,62),s*0.14)
+            oval(29*s,-25,11,11,leaf)
+            oval(29*s,-25,5,5,(201,238,73))
+        oval(0,-26,10,16,(142,192,67))
+    elif kind == "velvet":
+        for i in range(10):
+            a = i*math.pi/5
+            oval(26*math.cos(a),-4+26*math.sin(a),11,11,C.WHITE)
+        shard(0,-29,7,14,(90,183,252))
+    elif kind == "comet":
+        for i in range(3):
+            oval(-15-i*6,-22+i*10,7,22,(255,149,40),-0.8-i*0.25)
+        oval(8,-21,17,10,gold,-0.6)
+        shard(22,-28,7,11,gold)
+    elif kind == "acid":
+        oval(0,-9,30,26,(77,159,55))
+        for s in (-1, 1):
+            oval(17*s,-25,8,19,leaf,s*0.91)
+            oval(31*s,12,6,9,(209,241,56))
+        shard(0,-32,8,11,(234,255,131))
+    elif kind == "quake":
+        oval(0,-15,29,17,(123,73,48))
+        for s in (-1, 1):
+            oval(27*s,8,14,15,(131,90,67))
+            oval(27*s,3,12,9,color)
+            oval(11*s,-28,8,16,leaf,s*0.9)
+    elif kind == "lance":
+        for s in (-1, 1):
+            oval(18*s,-11,11,28,(129,82,182),s*0.6)
+            shard(30*s,-19,6,16,(246,212,252))
+        shard(0,-31,8,20,gold)
+    elif kind == "hive":
+        for s in (-1, 1):
+            oval(25*s,-14,13,21,(218,241,255),s*0.61)
+        oval(0,-24,22,13,(92,57,42))
+        oval(0,-30,16,9,gold)
+        oval(0,-37,9,6,(92,57,42))
+    elif kind == "blade":
+        for i in range(3):
+            a = i*2*math.pi/3+t
+            oval(25*math.cos(a),-4+25*math.sin(a),7,24,(37,137,98),a-0.65)
+            shard(31*math.cos(a),-4+31*math.sin(a),5,10,(196,252,154))
+    elif kind == "moss":
+        oval(0,-6,32,28,(67,92,124))
+        for s in (-1, 1):
+            oval(27*s,8,11,19,color,s*0.32)
+            oval(15*s,-25,17,10,(110,169,68))
+        oval(0,-32,13,8,leaf)
+    elif kind == "bubble":
+        for i in (-2, -1, 0, 1, 2):
+            oval(15*i,-29+i*i*6,9,9,(134,224,247))
+            oval(15*i-2,-32+i*i*6,3,3,C.WHITE)
+        oval(22,-39,5,5,C.WHITE)
+    elif kind == "whirl":
+        for i in range(6):
+            a = i*math.pi/3-t*2
+            oval(28*math.cos(a),-4+24*math.sin(a),8,16,(85,213,233),a-0.42)
+            oval(29*math.cos(a),-4+24*math.sin(a),5,5,(73,102,209))
+    elif kind == "coral":
+        for s in (-1, 1):
+            oval(25*s,-8,7,24,(209,81,91),s*0.1)
+            oval(31*s,-16,6,13,color,s*0.62)
+            oval(17*s,-23,6,14,color,-s*0.46)
+            oval(25*s,-30,6,7,gold)
+        oval(0,-29,7,13,(243,111,101))
+    elif kind == "anchor":
+        oval(0,-28,12,14,(71,83,144))
+        oval(0,-29,6,7,gold)
+        oval(0,12,36,9,(71,83,144))
+        for s in (-1, 1):
+            shard(32*s,2,7,15,(136,165,245))
+            oval(16*s,-18,11,9,(71,83,144))
     else:
         for i in range(-2, 3):
             oval(13 * i, -14 + 5 * i * i, 11, 22, (208, 113, 211), i * 0.51)

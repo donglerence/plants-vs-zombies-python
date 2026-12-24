@@ -445,7 +445,7 @@ class GameTestCase(unittest.TestCase):
     def test_inspect_all_seeds_and_unlock_without_switching_pages(self):
         g = self.g
         g.start("pool")
-        self.assertEqual(len(g.catalog), 23)
+        self.assertEqual(len(g.catalog), 43)
         self.assertEqual(set(g.catalog), set(C.GUIDE))
         for i, key in enumerate(g.catalog):
             rect = ui.pick_rect(i)
@@ -492,9 +492,101 @@ class GameTestCase(unittest.TestCase):
                         self.assertTrue(z.dead)
                         self.assertFalse(plant.dead)
 
+    def test_bloom_unlock_tiers(self):
+        g = self.g
+        self.assertEqual(len(C.BLOOMS), 20)
+        for cleared in range(9):
+            g.cleared = cleared
+            g.start("adventure")
+            self.assertEqual(len(g.unlocked), min(34, 6 + cleared * 4))
+            self.assertIn("clover", g.unlocked)
+            self.assertNotIn("coral", g.unlocked)
+
+    def test_bubble_surfaces_divers_for_land_shooters(self):
+        g = self.g
+        self.battle("pool")
+        self.assertTrue(self.plant(2, 2, "lilypad"))
+        self.assertTrue(self.plant(2, 2, "peashooter"))
+        self.assertTrue(self.plant(3, 2, "bubble"))
+        z = Zombie(g, "snorkel", 2)
+        z.x = g.grid[2][3].cx + 220
+        g.zombies.append(z)
+        self.assertTrue(z.submerged)
+        self.tick(1.2)
+        self.assertFalse(z.submerged)
+        self.assertGreaterEqual(z.max_hp - z.hp, 60)
+        g.food = 1
+        g.use_food(3, 2)
+        self.tick(0.1)
+        self.assertGreater(z.surfaced, 5)
+        g.use_shovel(3, 2)
+        g.use_shovel(2, 2)
+        self.tick(6)
+        self.assertTrue(z.submerged)
+
+    def test_bloom_burst_retargets_and_blade_returns(self):
+        g = self.g
+        for key in ("flurry", "blade"):
+            self.battle("endless")
+            self.assertTrue(self.plant(3, 0, key))
+            first, other = Zombie(g, "normal", 0), Zombie(g, "normal", 0)
+            first.hp = 10
+            first.x, other.x = 700, 770
+            g.zombies.extend((first, other))
+            self.tick(0.65)
+            self.assertTrue(first.dead)
+            self.assertEqual(other.max_hp - other.hp, 48 if key == "flurry" else 84)
+
+    def test_bloom_combos_and_plant_food(self):
+        g = self.g
+        self.battle("endless")
+        for i, key in enumerate(("acid", "velvet", "medic", "clover", "ivy")):
+            self.assertTrue(self.plant(i, 0, key))
+        z = Zombie(g, "bucket", 0)
+        z.x = 880
+        g.zombies.append(z)
+        acid, velvet, medic, clover, ivy = g.grid[0][:5]
+        velvet.hp = 150
+        medic.update(0.05)
+        self.assertEqual(velvet.hp, 195)
+        acid.feed()
+        velvet.feed()
+        self.assertEqual(z.marked, 6)
+        before = z.hp
+        velvet.update(0.05)
+        self.assertEqual(before - z.hp, 125)
+        ivy.update(0.05)
+        z.update(0.1)
+        self.assertEqual(z.x, 880)
+        for _ in range(4):
+            clover.update(1)
+        self.assertEqual([s.value for s in g.suns], [25])
+        clover.feed()
+        self.assertEqual(len(g.suns), 3)
+
     def test_garden_attack_patterns(self):
         g = self.g
         cases = {
+            "clover": [25, 0, 0, 0],
+            "twin": [36, 0, 0, 0],
+            "medic": [36, 0, 0, 0],
+            "gust": [52, 0, 0, 0],
+            "flurry": [24, 0, 0, 0],
+            "drum": [40, 0, 0, 0],
+            "scout": [96, 0, 0, 0],
+            "ivy": [60, 0, 0, 0],
+            "velvet": [36, 0, 0, 0],
+            "comet": [45, 0, 90, 0],
+            "acid": [36, 0, 0, 0],
+            "quake": [56, 56, 0, 0],
+            "lance": [30, 0, 0, 0],
+            "hive": [48, 0, 0, 0],
+            "blade": [42, 42, 42, 0],
+            "moss": [40, 40, 0, 0],
+            "bubble": [40, 0, 0, 0],
+            "whirl": [65, 65, 0, 65],
+            "coral": [96, 0, 0, 96],
+            "anchor": [55, 55, 0, 0],
             "needle": [16, 0, 0, 0], "briar": [40, 40, 0, 0],
             "frostbell": [32, 32, 0, 0], "ember": [65, 65, 0, 65],
             "prism": [38, 38, 38, 0], "siphon": [42, 0, 0, 0],
@@ -514,25 +606,22 @@ class GameTestCase(unittest.TestCase):
                     g.zombies.append(z)
                 p.update(0.05)
                 self.assertEqual([z.max_hp - z.hp for z in g.zombies], expected)
-                self.assertEqual(p.hp, p.max_hp - (30 if key == "siphon" else 50))
-                self.assertEqual(g.zombies[0].slow > 0, key in ("tide", "frostbell"))
+                self.assertEqual(p.hp, p.max_hp - {"siphon": 30, "medic": 5}.get(key, 50))
+                self.assertEqual(g.zombies[0].slow > 0, key in ("tide", "frostbell", "quake"))
                 g.draw()
 
     def test_every_plant_can_be_planted_and_updated(self) -> None:
         g = self.g
-        self.battle("pool")
-        for key in C.PLANT_ORDER:
-            if key in C.WATER_PLANTS:
-                self.assertTrue(self.plant(C.WATER_PLANTS.index(key), 2, key), key)
-                continue
-            i = C.LAND_PLANT_ORDER.index(key)
-            self.assertTrue(self.plant(i % C.COLS, i // C.COLS, key), key)
-        z = Zombie(g, "normal", 4)
-        z.x = C.BOARD_X + 8 * C.CELL_W
-        g.zombies.append(z)
-        self.tick(3.0)
-        g.draw()
-
+        for mode, keys in (("pool", C.WATER_PLANTS), ("endless", C.LAND_PLANT_ORDER)):
+            self.battle(mode)
+            for i, key in enumerate(keys):
+                row = 2 if g.pool else i // C.COLS
+                self.assertTrue(self.plant(i % C.COLS, row, key), key)
+            z = Zombie(g, "snorkel" if g.pool else "normal", row)
+            z.x = C.BOARD_X + 8 * C.CELL_W
+            g.zombies.append(z)
+            self.tick(3.0)
+            g.draw()
 
     def test_top_menu_and_pause_dialog_buttons(self) -> None:
         g = self.g
@@ -693,7 +782,7 @@ class GameTestCase(unittest.TestCase):
     def test_pool_mode_has_water_lanes_lily_card_and_pool_cleaners(self) -> None:
         g = self.g
         self.battle("pool")
-        self.assertEqual(len(g.catalog), 23)
+        self.assertEqual(len(g.catalog), 43)
         self.assertEqual(len(g.cards()), 8)
         self.assertIn("lilypad", g.cards())
         self.assertTrue(g.is_water(2) and g.is_water(3))
@@ -703,7 +792,7 @@ class GameTestCase(unittest.TestCase):
         self.assertEqual(g.waves.wave_count, len(POOL_WAVES))
 
         self.battle("adventure")
-        self.assertEqual(len(g.catalog), 18)
+        self.assertEqual(len(g.catalog), 34)
         self.assertEqual(len(g.cards()), 6)
         self.assertNotIn("lilypad", g.cards())
 

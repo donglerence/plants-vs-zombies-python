@@ -122,8 +122,33 @@ class PlantSpec:
     belt_weight: int = 0     # 传送带模式里出现的权重（0 表示不出现）
 
 
-GARDEN = ("needle", "briar", "frostbell", "ember", "prism", "siphon", "fan", "hammer", "tide", "pearl")
+BLOOMS = (
+    "clover", "twin", "medic", "gust", "flurry", "drum", "scout", "ivy",
+    "velvet", "comet", "acid", "quake", "lance", "hive", "blade", "moss",
+    "bubble", "whirl", "coral", "anchor",
+)
+GARDEN = ("needle", "briar", "frostbell", "ember", "prism", "siphon", "fan", "hammer", "tide", "pearl") + BLOOMS
 GARDEN_COLORS = {
+    "clover": (139, 200, 71),
+    "twin": (146, 175, 247),
+    "medic": (255, 229, 135),
+    "gust": (126, 227, 204),
+    "flurry": (244, 119, 156),
+    "drum": (255, 149, 88),
+    "scout": (255, 199, 76),
+    "ivy": (135, 191, 101),
+    "velvet": (170, 223, 255),
+    "comet": (250, 105, 74),
+    "acid": (211, 232, 81),
+    "quake": (189, 151, 123),
+    "lance": (190, 153, 244),
+    "hive": (255, 172, 41),
+    "blade": (79, 212, 171),
+    "moss": (117, 155, 178),
+    "bubble": (101, 221, 243),
+    "whirl": (99, 145, 235),
+    "coral": (255, 135, 120),
+    "anchor": (151, 162, 234),
     "needle": (101, 205, 100),
     "briar": (223, 102, 125),
     "frostbell": (102, 218, 250),
@@ -135,22 +160,131 @@ GARDEN_COLORS = {
     "tide": (33, 188, 217),
     "pearl": (239, 162, 244),
 }
-WATER_PLANTS = ("lilypad", "sparkreed", "shellroot", "tide", "pearl")
+WATER_PLANTS = ("lilypad", "sparkreed", "bubble", "shellroot", "anchor", "tide", "coral", "pearl", "whirl")
 PLANT_ORDER = (
-    "sunflower", "peashooter", "wallnut", "needle", "briar", "mine",
-    "snowpea", "frostbell", "repeater", "hammer", "chomper", "siphon",
-    "cherrybomb", "ember", "prism", "jalapeno", "threepeater", "fan",
+    "sunflower", "peashooter", "wallnut", "needle", "briar", "mine", "clover", "twin",
+    "medic", "gust", "snowpea", "frostbell", "velvet", "repeater", "flurry", "drum",
+    "hammer", "moss", "chomper", "ivy", "siphon", "quake", "lance", "acid",
+    "cherrybomb", "ember", "comet", "prism", "blade", "jalapeno", "threepeater", "fan",
+    "scout", "hive",
 ) + WATER_PLANTS
 LAND_PLANT_ORDER = tuple(key for key in PLANT_ORDER if key not in WATER_PLANTS)
 
-# Each first clear unlocks a pair, preserving existing save progress.
+# Keep existing save progress. Two additional land plants per tier, starting at tier zero.
 REWARDS = ("mine", "snowpea", "cherrybomb", "repeater", "chomper", "threepeater", "jalapeno")
 UNLOCK_STAGE = {key: i for i, key in enumerate(REWARDS, 1)}
 UNLOCK_STAGE.update({key: i for i, key in enumerate(GARDEN[:8])})
+UNLOCK_STAGE.update({key: i // 2 for i, key in enumerate(BLOOMS) if key not in WATER_PLANTS})
+
+
+def stage_rewards(stage):
+    return [key for key, tier in UNLOCK_STAGE.items() if tier == stage]
+
+
 STAGE_WAVES = (2, 3, 4, 5, 6, 7, 9, 12)
 POOL_RECOMMENDED = ("sunflower", "peashooter", "wallnut", "lilypad", "sparkreed", "shellroot", "snowpea", "cherrybomb")
 
 PLANTS: dict[str, PlantSpec] = {
+    "clover": PlantSpec(
+        "clover", "追光草", "Sun Clover", "每秒打25，累计命中4次掉落25阳光。",
+        "Every fourth hit drops 25 sun.", cost=100, cooldown=7, hp=550,
+        fire_interval=1, damage=25, belt_weight=1, sun_amount=25,
+    ),
+    "twin": PlantSpec(
+        "twin", "双月豆", "Moon Twins", "每秒向前后各打一个目标，各36伤害。",
+        "Fires in both directions in its lane.", cost=100, cooldown=6, hp=460,
+        fire_interval=1, damage=36, belt_weight=1,
+    ),
+    "medic": PlantSpec(
+        "medic", "蜜药菊", "Honey Medic", "每1.2秒打36，命中时给附近一株植物回复45点。",
+        "Hits heal a nearby plant for 45 HP.", cost=125, cooldown=9, hp=520,
+        fire_interval=1.2, damage=36, belt_weight=1,
+    ),
+    "gust": PlantSpec(
+        "gust", "风车草", "Windmill", "每2秒打52并击退半格，巨人只退八分之一格。",
+        "Pushes foes back, less for giants.", cost=125, cooldown=9, hp=500,
+        fire_interval=2, damage=52, belt_weight=1,
+    ),
+    "flurry": PlantSpec(
+        "flurry", "连星莓", "Star Berry", "每1.8秒连打三发，每发24。目标倒下后自动换敌。",
+        "Three shots retarget after a kill.", cost=125, cooldown=8, hp=450,
+        fire_interval=1.8, damage=24, belt_weight=1,
+    ),
+    "drum": PlantSpec(
+        "drum", "战鼓瓜", "Drum Squash", "每1.2秒打40，第三击改为震伤目标周围一格各80。",
+        "Every third hit blasts nearby foes for 80.", cost=150, cooldown=9, hp=550,
+        fire_interval=1.2, damage=40, belt_weight=1,
+    ),
+    "scout": PlantSpec(
+        "scout", "鹰眼葵", "Hawk Bloom", "每2.2秒从相邻三路中狙击当前生命最高者，打96。",
+        "Snipes the healthiest foe in three lanes.", cost=175, cooldown=10, hp=480,
+        fire_interval=2.2, damage=96, belt_weight=1,
+    ),
+    "ivy": PlantSpec(
+        "ivy", "缚足藤", "Binding Ivy", "每2.4秒打60，定身0.9秒。巨人只停0.3秒。",
+        "Briefly stops movement and bites.", cost=150, cooldown=10, hp=720,
+        fire_interval=2.4, damage=60, belt_weight=1,
+    ),
+    "velvet": PlantSpec(
+        "velvet", "雪绒球", "Snow Puff", "每1.2秒打36，目标已减速时额外造成64伤害。",
+        "Deals 64 extra damage to slowed targets.", cost=125, cooldown=8, hp=480,
+        fire_interval=1.2, damage=36, belt_weight=1,
+    ),
+    "comet": PlantSpec(
+        "comet", "彗尾椒", "Comet Chili", "每1.9秒打同行最远者90，同时灼伤最近的另一只45。",
+        "Hits the last foe for 90 and first for 45.", cost=150, cooldown=8, hp=480,
+        fire_interval=1.9, damage=90, belt_weight=1,
+    ),
+    "acid": PlantSpec(
+        "acid", "酸浆草", "Sour Lantern", "每1.4秒打36，标记3秒。后续受到的伤害增加25%。",
+        "Marks a foe for 25% more damage for 3s.", cost=150, cooldown=10, hp=550,
+        fire_interval=1.4, damage=36, belt_weight=1,
+    ),
+    "quake": PlantSpec(
+        "quake", "震地芋", "Quake Taro", "每1.6秒震击自身九宫格，各打56并减速3秒。",
+        "Slows and hits all foes in a 3 by 3 area.", cost=175, cooldown=13, hp=1900,
+        fire_interval=1.6, damage=56, belt_weight=1,
+    ),
+    "lance": PlantSpec(
+        "lance", "长矛兰", "Lance Orchid", "每1.1秒打30，连续刺同一只每次多15，最高90。",
+        "Focus fire ramps from 30 to 90 damage.", cost=175, cooldown=9, hp=490,
+        fire_interval=1.1, damage=30, belt_weight=1,
+    ),
+    "hive": PlantSpec(
+        "hive", "蜂巢果", "Honey Hive", "每1.4秒追击三路血最少者。打48，目标半血以下打96。",
+        "Hunts weak foes, doubles below half HP.", cost=150, cooldown=8, hp=490,
+        fire_interval=1.4, damage=48, belt_weight=1,
+    ),
+    "blade": PlantSpec(
+        "blade", "回旋叶", "Boom Leaf", "每2.6秒穿透同行前方，0.45秒后返回，两次各42。",
+        "Pierces the lane twice, 0.45s apart.", cost=200, cooldown=12, hp=550,
+        fire_interval=2.6, damage=42, belt_weight=1,
+    ),
+    "moss": PlantSpec(
+        "moss", "铁甲苔", "Iron Moss", "每秒重击近敌40。自身生命低于一半时改为100。",
+        "Close hits rise to 100 below half HP.", cost=150, cooldown=15, hp=2600,
+        fire_interval=1, damage=40, belt_weight=1,
+    ),
+    "bubble": PlantSpec(
+        "bubble", "泡泡莲", "Bubble Lily", "每1.2秒打40，强制潜水目标浮出水面3秒。",
+        "Surfaces divers for 3s on hit.", cost=100, cooldown=7, hp=550,
+        fire_interval=1.2, damage=40, belt_weight=0,
+    ),
+    "whirl": PlantSpec(
+        "whirl", "漩涡藻", "Whirlpool", "每2秒打65，波及两条水路一格内目标并向中心聚拢。",
+        "Pulls nearby swimmers into a cluster.", cost=175, cooldown=10, hp=620,
+        fire_interval=2, damage=65, belt_weight=0,
+    ),
+    "coral": PlantSpec(
+        "coral", "珊瑚弓", "Coral Bow", "每1.4秒向两条水路各射一箭，每箭48，潜水时翻倍。",
+        "Each water lane takes a hit, double to divers.", cost=150, cooldown=9, hp=600,
+        fire_interval=1.4, damage=48, belt_weight=0,
+    ),
+    "anchor": PlantSpec(
+        "anchor", "铁锚藕", "Anchor Root", "每1.4秒横扫同行近敌55，每第三击定身1.5秒。",
+        "Sweeps nearby swimmers, roots every third hit.", cost=125, cooldown=13, hp=2200,
+        fire_interval=1.4, damage=55, belt_weight=0,
+    ),
     "needle": PlantSpec(
         "needle", "飞针松", "Pin Pine", "每 0.4 秒速射一针，造成 16 点伤害",
         "Rapid fire, 16 damage every 0.4 s", cost=75, cooldown=5, hp=350,
@@ -260,6 +394,26 @@ PLANTS: dict[str, PlantSpec] = {
 
 # 技能、布阵建议、能量豆效果
 GUIDE = {
+    "clover": ["每秒打25，累计命中4次\n掉落25阳光。", "守在连续来敌的路上，\n边战斗边补阳光。", "额外产出50阳光，\n6秒内三倍攻速。"],
+    "twin": ["每秒向前后各打一个目标，\n各36伤害。", "种在中段，回头打漏网敌人。", "立即刷新，6秒内三倍攻速。"],
+    "medic": ["每1.2秒打36，命中时给\n附近一株植物回复45点。", "靠近前排，优先救治九宫格\n内血量比例最低的植物。", "九宫格内各治愈200，\n6秒内三倍攻速。"],
+    "gust": ["每2秒打52并击退半格，\n巨人只退八分之一格。", "配合后排延长射击时间。", "全行击退，巨人少退，\n6秒内三倍攻速。"],
+    "flurry": ["每1.8秒连打三发，每发24。\n目标倒下后自动换敌。", "适合连续清理残血敌人。", "立即刷新，6秒内三倍攻速。"],
+    "drum": ["每1.2秒打40，第三击改为\n震伤目标周围一格各80。", "放在中间行，让鼓声波及两侧。", "下次必定震击，\n6秒内三倍攻速。"],
+    "scout": ["每2.2秒从相邻三路中\n狙击当前生命最高者，打96。", "放在中路，优先消耗大怪。", "立即刷新，6秒内三倍攻速。"],
+    "ivy": ["每2.4秒打60，定身0.9秒。\n巨人只停0.3秒。", "放在防线前，打断移动和啃咬。", "同行定身2秒，巨人1秒，\n6秒内三倍攻速。"],
+    "velvet": ["每1.2秒打36，目标已减速\n时额外造成64伤害。", "和寒冰射手、霜铃花搭配。", "同行减速6秒，\n6秒内三倍攻速。"],
+    "comet": ["每1.9秒打同行最远者90，\n同时灼伤最近的另一只45。", "前后夹击长队，削弱后援。", "立即刷新，6秒内三倍攻速。"],
+    "acid": ["每1.4秒打36，标记3秒。\n后续受到的伤害增加25%。", "配合速射，标记可刷新不叠加。", "同行标记6秒，\n6秒内三倍攻速。"],
+    "quake": ["每1.6秒震击自身九宫格，\n各打56并减速3秒。", "种在路口，能打身后的敌人。", "自身回复1000生命，\n6秒内三倍攻速。"],
+    "lance": ["每1.1秒打30，连续刺同一只\n每次多15，最高90。", "盯住重甲，换目标会重置。", "立即刷新，6秒内三倍攻速。"],
+    "hive": ["每1.4秒追击三路血最少者。\n打48，目标半血以下打96。", "搭配鹰眼葵，负责收尾。", "立即刷新，6秒内三倍攻速。"],
+    "blade": ["每2.6秒穿透同行前方，\n0.45秒后返回，两次各42。", "对成排目标有效，回程能补刀。", "立即刷新，6秒内三倍攻速。"],
+    "moss": ["每秒重击近敌40。自身生命\n低于一半时改为100。", "站在最前面，残血时反击更强。", "自身回复1000生命，\n6秒内三倍攻速。"],
+    "bubble": ["每1.2秒打40，强制潜水目标\n浮出水面3秒。", "水面直种，让陆生射手也能打。", "双水路破潜6秒，\n6秒内三倍攻速。"],
+    "whirl": ["每2秒打65，波及两条水路\n一格内目标并向中心聚拢。", "水面直种，配合范围攻击。", "立即刷新，6秒内三倍攻速。"],
+    "coral": ["每1.4秒向两条水路各射一箭，\n每箭48，潜水时翻倍。", "水面直种，优先猎潜。", "立即刷新，6秒内三倍攻速。"],
+    "anchor": ["每1.4秒横扫同行近敌55，\n每第三击定身1.5秒。", "水面直种，挡住成群的泳客。", "下次必定定身，\n6秒内三倍攻速。"],
     "sunflower": ["每10秒产出25阳光，不攻击。", "放在最后排，开局先种两株。", "立即产出3颗阳光。"],
     "peashooter": ["每1.4秒发射一颗豌豆，\n单发20伤害。", "放在后排，守住一条直线。", "6秒内攻击速度提升至3倍。"],
     "wallnut": ["用高生命值挡住敌人，不攻击。", "放在射手前方，注意撑杆跳。", "恢复至150%生命。"],
@@ -384,6 +538,17 @@ def text(key: str, lang: str = "zh", **kwargs) -> str:
     return raw.format(**kwargs) if kwargs else raw
 
 FOOD_EN = {
+    "clover": "Drops 50 sun. Triple rate for 6s.",
+    "medic": "Heals nearby plants for 200. Triple rate for 6s.",
+    "drum": "Next shot blasts. Triple rate for 6s.",
+    "anchor": "Next sweep roots. Triple rate for 6s.",
+    "moss": "Heals itself for 1000. Triple rate for 6s.",
+    "quake": "Heals itself for 1000. Triple rate for 6s.",
+    "ivy": "Roots lane for 2s, giants for 1s. Triple rate for 6s.",
+    "velvet": "Slows lane for 6s. Triple rate for 6s.",
+    "acid": "Marks lane for 6s. Triple rate for 6s.",
+    "bubble": "Surfaces all divers for 6s. Triple rate for 6s.",
+    "gust": "Pushes back the entire lane. Triple rate for 6s.",
     "sunflower": "Produces three extra suns.",
     "wallnut": "Restores health to 150%.",
     "shellroot": "Restores health to 150%.",

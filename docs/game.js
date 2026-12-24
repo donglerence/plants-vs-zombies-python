@@ -48,17 +48,64 @@
   const JUMP_TIME = 0.8;
   const JUMP_DIST = CELL_W * 1.25;
 
-  const GARDEN = ["needle", "briar", "frostbell", "ember", "prism", "siphon", "fan", "hammer", "tide", "pearl"];
-  const WATER_PLANTS = ["lilypad", "sparkreed", "shellroot", "tide", "pearl"];
+  const BLOOMS = [
+    "clover", "twin", "medic", "gust", "flurry", "drum", "scout", "ivy",
+    "velvet", "comet", "acid", "quake", "lance", "hive", "blade", "moss",
+    "bubble", "whirl", "coral", "anchor",
+  ];
+  const GARDEN = ["needle", "briar", "frostbell", "ember", "prism", "siphon", "fan", "hammer", "tide", "pearl", ...BLOOMS];
+  const WATER_PLANTS = ["lilypad", "sparkreed", "bubble", "shellroot", "anchor", "tide", "coral", "pearl", "whirl"];
   const PLANT_ORDER = [
-    "sunflower", "peashooter", "wallnut", "needle", "briar", "mine",
-    "snowpea", "frostbell", "repeater", "hammer", "chomper", "siphon",
-    "cherrybomb", "ember", "prism", "jalapeno", "threepeater", "fan",
+    "sunflower", "peashooter", "wallnut", "needle", "briar", "mine", "clover", "twin",
+    "medic", "gust", "snowpea", "frostbell", "velvet", "repeater", "flurry", "drum",
+    "hammer", "moss", "chomper", "ivy", "siphon", "quake", "lance", "acid",
+    "cherrybomb", "ember", "comet", "prism", "blade", "jalapeno", "threepeater", "fan",
+    "scout", "hive",
     ...WATER_PLANTS,
   ];
   const LAND_PLANT_ORDER = PLANT_ORDER.filter((k) => !WATER_PLANTS.includes(k));
 
   const PLANTS = {
+    clover: { key: "clover", name: "追光草", desc: "每秒打25，累计命中4次掉落25阳光。", cost: 100, cd: 7, hp: 550, belt: 1,
+      damage: 25, interval: 1, color: "#8bc847", sunAmt: 25 },
+    twin: { key: "twin", name: "双月豆", desc: "每秒向前后各打一个目标，各36伤害。", cost: 100, cd: 6, hp: 460, belt: 1,
+      damage: 36, interval: 1, color: "#92aff7" },
+    medic: { key: "medic", name: "蜜药菊", desc: "每1.2秒打36，命中时给附近一株植物回复45点。", cost: 125, cd: 9, hp: 520, belt: 1,
+      damage: 36, interval: 1.2, color: "#ffe587" },
+    gust: { key: "gust", name: "风车草", desc: "每2秒打52并击退半格，巨人只退八分之一格。", cost: 125, cd: 9, hp: 500, belt: 1,
+      damage: 52, interval: 2, color: "#7ee3cc" },
+    flurry: { key: "flurry", name: "连星莓", desc: "每1.8秒连打三发，每发24。目标倒下后自动换敌。", cost: 125, cd: 8, hp: 450, belt: 1,
+      damage: 24, interval: 1.8, color: "#f4779c" },
+    drum: { key: "drum", name: "战鼓瓜", desc: "每1.2秒打40，第三击改为震伤目标周围一格各80。", cost: 150, cd: 9, hp: 550, belt: 1,
+      damage: 40, interval: 1.2, color: "#ff9558" },
+    scout: { key: "scout", name: "鹰眼葵", desc: "每2.2秒从相邻三路中狙击当前生命最高者，打96。", cost: 175, cd: 10, hp: 480, belt: 1,
+      damage: 96, interval: 2.2, color: "#ffc74c" },
+    ivy: { key: "ivy", name: "缚足藤", desc: "每2.4秒打60，定身0.9秒。巨人只停0.3秒。", cost: 150, cd: 10, hp: 720, belt: 1,
+      damage: 60, interval: 2.4, color: "#87bf65" },
+    velvet: { key: "velvet", name: "雪绒球", desc: "每1.2秒打36，目标已减速时额外造成64伤害。", cost: 125, cd: 8, hp: 480, belt: 1,
+      damage: 36, interval: 1.2, color: "#aadfff" },
+    comet: { key: "comet", name: "彗尾椒", desc: "每1.9秒打同行最远者90，同时灼伤最近的另一只45。", cost: 150, cd: 8, hp: 480, belt: 1,
+      damage: 90, interval: 1.9, color: "#fa694a" },
+    acid: { key: "acid", name: "酸浆草", desc: "每1.4秒打36，标记3秒。后续受到的伤害增加25%。", cost: 150, cd: 10, hp: 550, belt: 1,
+      damage: 36, interval: 1.4, color: "#d3e851" },
+    quake: { key: "quake", name: "震地芋", desc: "每1.6秒震击自身九宫格，各打56并减速3秒。", cost: 175, cd: 13, hp: 1900, belt: 1,
+      damage: 56, interval: 1.6, color: "#bd977b" },
+    lance: { key: "lance", name: "长矛兰", desc: "每1.1秒打30，连续刺同一只每次多15，最高90。", cost: 175, cd: 9, hp: 490, belt: 1,
+      damage: 30, interval: 1.1, color: "#be99f4" },
+    hive: { key: "hive", name: "蜂巢果", desc: "每1.4秒追击三路血最少者。打48，目标半血以下打96。", cost: 150, cd: 8, hp: 490, belt: 1,
+      damage: 48, interval: 1.4, color: "#ffac29" },
+    blade: { key: "blade", name: "回旋叶", desc: "每2.6秒穿透同行前方，0.45秒后返回，两次各42。", cost: 200, cd: 12, hp: 550, belt: 1,
+      damage: 42, interval: 2.6, color: "#4fd4ab" },
+    moss: { key: "moss", name: "铁甲苔", desc: "每秒重击近敌40。自身生命低于一半时改为100。", cost: 150, cd: 15, hp: 2600, belt: 1,
+      damage: 40, interval: 1, color: "#759bb2" },
+    bubble: { key: "bubble", name: "泡泡莲", desc: "每1.2秒打40，强制潜水目标浮出水面3秒。", cost: 100, cd: 7, hp: 550, belt: 0,
+      damage: 40, interval: 1.2, color: "#65ddf3" },
+    whirl: { key: "whirl", name: "漩涡藻", desc: "每2秒打65，波及两条水路一格内目标并向中心聚拢。", cost: 175, cd: 10, hp: 620, belt: 0,
+      damage: 65, interval: 2, color: "#6391eb" },
+    coral: { key: "coral", name: "珊瑚弓", desc: "每1.4秒向两条水路各射一箭，每箭48，潜水时翻倍。", cost: 150, cd: 9, hp: 600, belt: 0,
+      damage: 48, interval: 1.4, color: "#ff8778" },
+    anchor: { key: "anchor", name: "铁锚藕", desc: "每1.4秒横扫同行近敌55，每第三击定身1.5秒。", cost: 125, cd: 13, hp: 2200, belt: 0,
+      damage: 55, interval: 1.4, color: "#97a2ea" },
     needle: { key: "needle", name: "飞针松", desc: "每 0.4 秒速射一针，造成 16 点伤害", cost: 75, cd: 5, hp: 350, belt: 1,
       damage: 16, interval: 0.4, color: "#65cd64" },
     briar: { key: "briar", name: "荆棘球", desc: "扎伤身前一格内所有敌人，每次 40 点", cost: 75, cd: 10, hp: 1600, belt: 1,
@@ -96,6 +143,26 @@
 
   // Skill, placement tip, and plant food effect.
   const GUIDE = {
+    "clover": ["每秒打25，累计命中4次\n掉落25阳光。", "守在连续来敌的路上，\n边战斗边补阳光。", "额外产出50阳光，\n6秒内三倍攻速。"],
+    "twin": ["每秒向前后各打一个目标，\n各36伤害。", "种在中段，回头打漏网敌人。", "立即刷新，6秒内三倍攻速。"],
+    "medic": ["每1.2秒打36，命中时给\n附近一株植物回复45点。", "靠近前排，优先救治九宫格\n内血量比例最低的植物。", "九宫格内各治愈200，\n6秒内三倍攻速。"],
+    "gust": ["每2秒打52并击退半格，\n巨人只退八分之一格。", "配合后排延长射击时间。", "全行击退，巨人少退，\n6秒内三倍攻速。"],
+    "flurry": ["每1.8秒连打三发，每发24。\n目标倒下后自动换敌。", "适合连续清理残血敌人。", "立即刷新，6秒内三倍攻速。"],
+    "drum": ["每1.2秒打40，第三击改为\n震伤目标周围一格各80。", "放在中间行，让鼓声波及两侧。", "下次必定震击，\n6秒内三倍攻速。"],
+    "scout": ["每2.2秒从相邻三路中\n狙击当前生命最高者，打96。", "放在中路，优先消耗大怪。", "立即刷新，6秒内三倍攻速。"],
+    "ivy": ["每2.4秒打60，定身0.9秒。\n巨人只停0.3秒。", "放在防线前，打断移动和啃咬。", "同行定身2秒，巨人1秒，\n6秒内三倍攻速。"],
+    "velvet": ["每1.2秒打36，目标已减速\n时额外造成64伤害。", "和寒冰射手、霜铃花搭配。", "同行减速6秒，\n6秒内三倍攻速。"],
+    "comet": ["每1.9秒打同行最远者90，\n同时灼伤最近的另一只45。", "前后夹击长队，削弱后援。", "立即刷新，6秒内三倍攻速。"],
+    "acid": ["每1.4秒打36，标记3秒。\n后续受到的伤害增加25%。", "配合速射，标记可刷新不叠加。", "同行标记6秒，\n6秒内三倍攻速。"],
+    "quake": ["每1.6秒震击自身九宫格，\n各打56并减速3秒。", "种在路口，能打身后的敌人。", "自身回复1000生命，\n6秒内三倍攻速。"],
+    "lance": ["每1.1秒打30，连续刺同一只\n每次多15，最高90。", "盯住重甲，换目标会重置。", "立即刷新，6秒内三倍攻速。"],
+    "hive": ["每1.4秒追击三路血最少者。\n打48，目标半血以下打96。", "搭配鹰眼葵，负责收尾。", "立即刷新，6秒内三倍攻速。"],
+    "blade": ["每2.6秒穿透同行前方，\n0.45秒后返回，两次各42。", "对成排目标有效，回程能补刀。", "立即刷新，6秒内三倍攻速。"],
+    "moss": ["每秒重击近敌40。自身生命\n低于一半时改为100。", "站在最前面，残血时反击更强。", "自身回复1000生命，\n6秒内三倍攻速。"],
+    "bubble": ["每1.2秒打40，强制潜水目标\n浮出水面3秒。", "水面直种，让陆生射手也能打。", "双水路破潜6秒，\n6秒内三倍攻速。"],
+    "whirl": ["每2秒打65，波及两条水路\n一格内目标并向中心聚拢。", "水面直种，配合范围攻击。", "立即刷新，6秒内三倍攻速。"],
+    "coral": ["每1.4秒向两条水路各射一箭，\n每箭48，潜水时翻倍。", "水面直种，优先猎潜。", "立即刷新，6秒内三倍攻速。"],
+    "anchor": ["每1.4秒横扫同行近敌55，\n每第三击定身1.5秒。", "水面直种，挡住成群的泳客。", "下次必定定身，\n6秒内三倍攻速。"],
     "sunflower": ["每10秒产出25阳光，不攻击。", "放在最后排，开局先种两株。", "立即产出3颗阳光。"],
     "peashooter": ["每1.4秒发射一颗豌豆，\n单发20伤害。", "放在后排，守住一条直线。", "6秒内攻击速度提升至3倍。"],
     "wallnut": ["用高生命值挡住敌人，不攻击。", "放在射手前方，注意撑杆跳。", "恢复至150%生命。"],
@@ -122,12 +189,20 @@
   };
 
   const REWARDS = ["mine", "snowpea", "cherrybomb", "repeater", "chomper", "threepeater", "jalapeno"];
-  const unlockStage = key => GARDEN.includes(key) ? GARDEN.indexOf(key) : REWARDS.indexOf(key) + 1;
+  function unlockStage(key) {
+    if (BLOOMS.includes(key)) return Math.floor(BLOOMS.indexOf(key) / 2);
+    return GARDEN.includes(key) ? GARDEN.indexOf(key) : REWARDS.indexOf(key) + 1;
+  }
+  const stageRewards = stage => LAND_PLANT_ORDER.filter(k => unlockStage(k) === stage)
+    .map(k => PLANTS[k].name).join("、");
   const STAGE_WAVES = [2, 3, 4, 5, 6, 7, 9, 12];
   const POOL_PICKS = ["sunflower", "peashooter", "wallnut", "lilypad", "sparkreed", "shellroot", "snowpea", "cherrybomb"];
   const SEED_KEYS = ["Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8","Digit9","Digit0","Minus","Equal","KeyB"];
-  const pickRect = i => ({x:41 + i % 8 * 98, y:174 + Math.floor(i / 8) * 141, w:91, h:133});
-  const slotRect = (i, cap) => ({x:603 - cap * 47 + i * 94, y:78, w:88, h:78});
+  function pickRect(i) {
+    if (i >= LAND_PLANT_ORDER.length) i += (9 - LAND_PLANT_ORDER.length % 9) % 9;
+    return { x:41 + i % 9 * 87, y:157 + Math.floor(i / 9) * 89, w:81, h:83 };
+  }
+  const slotRect = (i, cap) => ({x:603 - cap * 47 + i * 94, y:74, w:88, h:74});
   function pickButtons(game) {
     const key = game.inspectKey;
     const locked = !game.unlocked.includes(key);
@@ -605,6 +680,7 @@
         kind: spec.key, spec, col, row, cx, cy,
         maxHp: spec.hp, hp: spec.hp, t: rand(0, 3), flash: 0, dead: false, boost: 0, sparkle: 0,
         timer: spec.interval ? 0 : (spec.sunInt ? spec.sunInt * 0.55 : rand(0.15, 0.55)),
+        attacks: 0, focus: null, streak: 0, followups: 0, delay: 0,
         pending: 0, pendingShots: 0,
         fuse: spec.key === "cherrybomb" ? 1.1 : (spec.key === "jalapeno" ? 0.9 : 0),
         arm: 0, armed: false, chew: 0,
@@ -692,13 +768,44 @@
       this.deselect();
     }
 
+    _push(z) {
+      z.x = Math.min(SCREEN_W - 8, z.x + (z.spec.smash ? 12 : 48));
+    }
+
+    _gardenFood(p) {
+      p.timer = 0;
+      if (p.kind === "clover") {
+        for (let i = 0; i < 2; i++) this.spawnSunFromPlant(p);
+      } else if (p.kind === "medic") {
+        for (const a of this.plants) {
+          if (!a.dead && a.hp < a.maxHp && Math.abs(a.row - p.row) <= 1 && Math.abs(a.col - p.col) <= 1)
+            a.hp = Math.min(a.maxHp, a.hp + 200);
+        }
+      } else if (p.kind === "moss" || p.kind === "quake") {
+        p.hp = Math.min(p.maxHp, p.hp + 1000);
+      } else if (p.kind === "drum" || p.kind === "anchor") {
+        p.attacks = 2;
+      } else if (["bubble", "gust", "ivy", "velvet", "acid"].includes(p.kind)) {
+        for (const z of this.liveZombies()) {
+          if (z.jumping || z.x > SCREEN_W - 8) continue;
+          if (p.kind === "bubble" && z.spec.diver) z.surfaced = 6;
+          else if (z.row === p.row && !z.submerged) {
+            if (p.kind === "gust") this._push(z);
+            if (p.kind === "ivy") z.rooted = z.spec.smash ? 1 : 2;
+            if (p.kind === "velvet") z.slow = 6;
+            if (p.kind === "acid") z.marked = 6;
+          }
+        }
+      }
+    }
+
     useFood(col, row) {
       let p = this.grid[row][col];
       if (!p && this.isWater(row)) p = this.lilyGrid[row][col];
       if (!p || p.dead) { this.audio.play("error", 0.5); return; }
       this.food--;
       p.boost = BOOST_TIME;
-      if (GARDEN.includes(p.kind)) p.timer = 0;
+      if (GARDEN.includes(p.kind)) this._gardenFood(p);
       if (p.kind === "sunflower") {
         p.boost = 1.2;
         for (let i = 0; i < 3; i++) this.spawnSunFromPlant(p);
@@ -815,11 +922,12 @@
         maxHp: spec.hp * hm, hp: spec.hp * hm, rageHp: (spec.rageBelow || 0) * hm,
         armorBroken: false, armorHp: (kind === "cone" || kind === "bucket") ? 200 * hm : 0,
         speed: spec.speed * rand(0.92, 1.08), t: rand(0, 10),
+        marked: 0, surfaced: 0, rooted: 0,
         flash: 0, slow: 0, eating: false, dead: false, swallowed: false, raged: false,
         rageStun: 0, eatSfx: 0.25,
         pole: !!spec.jumper, jumping: false, jumpT: 0, jumpFrom: 0, jumpY: 0,
         smashTimer: spec.smash ? spec.smashInt * 0.5 : 0,
-        get submerged() { return !!(this.spec.diver && this.water && !this.eating && !this.jumping); },
+        get submerged() { return !!(this.spec.diver && this.water && !this.surfaced && !this.eating && !this.jumping); },
       });
     }
 
@@ -829,9 +937,9 @@
 
     damageZombie(z, amount, slow = false) {
       if (z.dead) return;
-      z.hp -= amount;
+      z.hp -= amount * (z.marked ? 1.25 : 1);
       z.flash = 1;
-      if (slow) z.slow = SLOW_DURATION;
+      if (slow) z.slow = Math.max(z.slow, SLOW_DURATION);
       if (z.hp <= 0) { this.killZombie(z); return; }
       if (!z.armorBroken && z.armorHp && z.hp <= z.armorHp) {
         z.armorBroken = true;
@@ -1160,11 +1268,24 @@
 
     _gardenTargets(p) {
       const water = WATER_PLANTS.includes(p.kind);
+      const left = p.kind === "twin" ? 0 : p.cx - (p.kind === "quake" ? CELL_W : CELL_W / 2);
       const visible = this.zombies.filter(z => !z.dead && !z.jumping &&
-        z.x >= p.cx - CELL_W / 2 && z.x <= SCREEN_W - 8 && (water ? z.water : !z.submerged))
+        z.x >= left && z.x <= SCREEN_W - 8 && (water ? z.water : !z.submerged))
         .sort((a, b) => a.x - b.x);
       const lane = visible.filter(z => z.row === p.row);
-      if (p.kind === "fan" || p.kind === "tide") {
+      if (p.kind === "twin") {
+        return lane.filter(z => z.x >= p.cx).slice(0, 1).concat(lane.filter(z => z.x < p.cx).slice(-1));
+      }
+      if (p.kind === "quake") {
+        return visible.filter(z => Math.abs(z.row - p.row) <= 1 && z.x <= p.cx + CELL_W);
+      }
+      if (p.kind === "scout" || p.kind === "hive") {
+        return visible.filter(z => Math.abs(z.row - p.row) <= 1)
+          .sort((a, b) => p.kind === "scout" ? b.hp - a.hp : a.hp - b.hp).slice(0, 1);
+      }
+      if (p.kind === "comet") return lane.length > 1 ? [lane[lane.length - 1], lane[0]] : lane;
+      if (p.kind === "coral") visible.sort((a, b) => Number(b.submerged) - Number(a.submerged));
+      if (["fan", "tide", "coral"].includes(p.kind)) {
         const first = new Map();
         for (const z of visible) {
           if (Math.abs(z.row - p.row) <= 1 && !first.has(z.row)) first.set(z.row, z);
@@ -1172,37 +1293,91 @@
         return [...first.values()];
       }
       if (p.kind === "pearl") return lane.concat(visible.filter(z => z.row !== p.row)).slice(0, 3);
-      if (p.kind === "briar") return lane.filter(z => z.x <= p.cx + CELL_W);
-      if (p.kind === "ember" && lane.length) {
+      if (["briar", "moss", "anchor"].includes(p.kind)) return lane.filter(z => z.x <= p.cx + CELL_W);
+      if (p.kind === "whirl" && visible.length) {
+        const center = lane[0] || visible[0];
+        return [center, ...visible.filter(z => z !== center && Math.abs(z.x - center.x) <= CELL_W)];
+      }
+      if (lane.length && (p.kind === "ember" || (p.kind === "drum" && p.attacks % 3 === 2))) {
         return visible.filter(z => Math.abs(z.row - p.row) <= 1 && Math.abs(z.x - lane[0].x) <= CELL_W);
       }
-      if (p.kind === "prism") return lane;
+      if (p.kind === "prism" || p.kind === "blade") return lane;
       return lane.slice(0, p.kind === "frostbell" ? 2 : 1);
+    }
+
+    _healNeighbor(p) {
+      const ally = this.plants.filter(a => !a.dead && a.hp < a.maxHp &&
+        Math.abs(a.col - p.col) <= 1 && Math.abs(a.row - p.row) <= 1)
+        .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+      if (!ally) return;
+      const amount = Math.min(45, ally.maxHp - ally.hp);
+      ally.hp += amount;
+      this.addText("+" + Math.round(amount), ally.cx, ally.cy - 30, "#7eff8f", 19, 0.6, -45);
+    }
+
+    _gardenStrike(p, z, primary) {
+      let damage = p.spec.damage;
+      switch (p.kind) {
+        case "hammer": if (z.armorHp && !z.armorBroken) damage *= 2; break;
+        case "siphon": p.hp = Math.min(p.maxHp, p.hp + 20); break;
+        case "gust": this._push(z); break;
+        case "drum": if (p.attacks % 3 === 0) damage *= 2; break;
+        case "ivy": z.rooted = Math.max(z.rooted, z.spec.smash ? 0.3 : 0.9); break;
+        case "anchor": if (p.attacks % 3 === 0) z.rooted = Math.max(z.rooted, 1.5); break;
+        case "velvet": if (z.slow > 0) damage += 64; break;
+        case "comet": if (z !== primary) damage /= 2; break;
+        case "lance":
+          p.streak = p.focus === z ? Math.min(4, p.streak + 1) : 0;
+          p.focus = z;
+          damage += 15 * p.streak;
+          break;
+        case "hive": if (z.hp < z.maxHp / 2) damage *= 2; break;
+        case "moss": if (p.hp < p.maxHp / 2) damage += 60; break;
+        case "bubble": if (z.spec.diver) z.surfaced = Math.max(z.surfaced, 3); break;
+        case "whirl": z.x += (primary.x - z.x) * 0.5; break;
+        case "coral": if (z.submerged) damage *= 2; break;
+      }
+      const before = z.hp;
+      this.damageZombie(z, damage, ["frostbell", "tide", "quake"].includes(p.kind));
+      if (p.kind === "acid") z.marked = Math.max(z.marked, 3);
+      return Math.round(before - z.hp);
     }
 
     _gardenAttack(p, dt) {
       p.timer -= dt;
-      if (p.timer > 0) return;
+      // Acquire live targets again on each shot and on the return pass.
+      const followup = p.followups > 0;
+      if (followup) {
+        p.delay -= dt;
+        if (p.delay > 0) return;
+        p.followups--;
+        p.delay = 0.16;
+      } else if (p.timer > 0) return;
       const targets = this._gardenTargets(p);
       if (!targets.length) return;
-      p.timer = p.spec.interval / (p.boost > 0 ? 3 : 1);
+      if (!followup) {
+        p.attacks++;
+        p.timer = p.spec.interval / (p.boost > 0 ? 3 : 1);
+        if (p.kind === "flurry") { p.followups = 2; p.delay = 0.16; }
+        if (p.kind === "blade") { p.followups = 1; p.delay = 0.45; }
+        if (p.kind === "clover" && p.attacks % 4 === 0) this.spawnSunFromPlant(p);
+        if (p.kind === "medic") this._healNeighbor(p);
+      }
       const color = p.spec.color;
       let start = [p.cx, p.cy - 12];
       for (const z of targets) {
         const end = [z.x, z.y + (z.submerged ? 18 : -12)];
         let points = [start, end];
-        if (["ember", "pearl", "hammer"].includes(p.kind)) {
+        if (followup && p.kind === "blade") points.reverse();
+        if (["ember", "pearl", "hammer", "comet", "clover", "hive", "medic", "bubble"].includes(p.kind)) {
           points = Array.from({length: 13}, (_, i) => [
             start[0] + (end[0] - start[0]) * i / 12,
             start[1] + (end[1] - start[1]) * i / 12 - i * (12 - i)
           ]);
         }
-        this.bolts.push({points, color, kind: p.kind, life: Math.min(0.2, p.timer * 0.7)});
+        this.bolts.push({points, color, kind: p.kind, life: Math.min(0.2, p.spec.interval * 0.7)});
         if (p.kind === "pearl") start = end;
-        const armored = p.kind === "hammer" && z.armorHp && !z.armorBroken;
-        const damage = p.spec.damage * (armored ? 2 : 1);
-        if (p.kind === "siphon") p.hp = Math.min(p.maxHp, p.hp + 20);
-        this.damageZombie(z, damage, p.kind === "frostbell" || p.kind === "tide");
+        const damage = this._gardenStrike(p, z, targets[0]);
         this.burst(end[0], end[1], 6, color, 86, 4);
         this.addText("-" + damage, end[0], end[1] - 22, color, 19, 0.55, -45);
       }
@@ -1351,6 +1526,12 @@
         if (z.flash > 0) z.flash = Math.max(0, z.flash - dt * 4);
         if (z.slow > 0) z.slow = Math.max(0, z.slow - dt);
         if (z.dead) continue;
+        z.marked = Math.max(0, z.marked - dt);
+        z.surfaced = Math.max(0, z.surfaced - dt);
+        if (z.rooted > 0) {
+          z.rooted = Math.max(0, z.rooted - dt);
+          continue;
+        }
         const factor = z.slow > 0 ? SLOW_FACTOR : 1.0;
 
         if (z.rageStun > 0) {
@@ -1606,6 +1787,17 @@
           const ducky = z.water && !z.spec.diver;
           A.drawZombie(ctx, z.x, z.y, this._visualKind(z), z.t, z.eating, z.slow > 0, z.flash,
             Math.max(0, z.hp / z.maxHp), z.raged, z.pole, z.jumpY, sp, true, ducky, z.submerged);
+          if (z.marked || z.rooted) {
+            ctx.lineWidth = 3;
+            if (z.marked) {
+              ctx.beginPath(); ctx.arc(z.x, z.y - 51, 7, 0, Math.PI * 2);
+              ctx.strokeStyle = "#c9ff44"; ctx.stroke();
+            }
+            if (z.rooted) {
+              ctx.beginPath(); ctx.ellipse(z.x, z.y + 32, 24, 7, 0, 0, Math.PI * 2);
+              ctx.strokeStyle = "#96e84d"; ctx.stroke();
+            }
+          }
         }
       }
 
@@ -1615,14 +1807,22 @@
           A.drawPolyline(ctx, bolt.points, bolt.color || "#8cffff", 5);
           A.drawPolyline(ctx, bolt.points, "white", 2);
         }
-        if (["briar", "ember", "tide", "hammer"].includes(bolt.kind)) {
+        if (bolt.kind === "blade") {
+          const [[x0, y0], [x1, y1]] = bolt.points;
+          const progress = 1 - bolt.life / 0.2;
+          const x = x0 + (x1 - x0) * progress, y = y0 + (y1 - y0) * progress;
+          const dx = 13 * Math.cos(12 * progress), dy = 13 * Math.sin(12 * progress);
+          A.drawPolyline(ctx, [[x + dx,y + dy],[x,y],[x - dy,y + dx]], bolt.color, 6);
+          ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2);
+          ctx.fillStyle = "white"; ctx.fill();
+        } else if (["briar", "ember", "tide", "hammer", "drum", "quake", "whirl", "anchor", "gust", "moss"].includes(bolt.kind)) {
           const end = bolt.points[bolt.points.length - 1];
           ctx.beginPath();
           ctx.arc(end[0], end[1], 40 - 140 * bolt.life, 0, Math.PI * 2);
           ctx.strokeStyle = bolt.color;
           ctx.lineWidth = 3;
           ctx.stroke();
-        } else if (bolt.kind === "pearl") {
+        } else if (["pearl", "bubble", "comet", "clover", "hive", "medic"].includes(bolt.kind)) {
           ctx.beginPath();
           ctx.arc(...bolt.points[6], 7, 0, Math.PI * 2);
           ctx.fillStyle = "white";
@@ -1904,7 +2104,7 @@
       for (let i = 0; i < this.capacity; i++) {
         const r = slotRect(i, this.capacity);
         A.fillRR(ctx,r.x,r.y,r.w,r.h,10,"#172221","#749163",2);
-        if (this.deck[i]) ctx.drawImage(A.getPlantIcon(this.deck[i]),r.x+6,r.y+1,76,76);
+        if (this.deck[i]) ctx.drawImage(A.getPlantIcon(this.deck[i]),r.x+8,r.y+1,72,72);
         else drawText(ctx,String(i+1),r.x+44,r.y+39,23,"#87a090");
       }
       const unlocked = this.unlocked;
@@ -1917,28 +2117,35 @@
         if (key === this.inspectKey) A.fillRR(ctx,r.x,y,r.w,r.h,10,null,"#ffda62",4);
         ctx.save();
         if (locked) ctx.globalAlpha = 0.48;
-        ctx.drawImage(A.getPlantIcon(key),x-39,y+2,78,78);
+        ctx.drawImage(A.getPlantIcon(key),x-24,y,48,48);
         ctx.restore();
         if (i < SEED_KEYS.length) drawText(ctx,"1234567890-=B"[i],r.x+11,y+13,12,ink,"center",true);
-        drawText(ctx,spec.name,x,y+88,18,ink,"center",true);
-        drawText(ctx,locked ? "过第" + unlockStage(key) + "关" : spec.cost + " 阳光",x,y+114,15,ink);
+        drawText(ctx,spec.name,x,y+52,17,ink,"center",true);
+        drawText(ctx,locked ? "过第" + unlockStage(key) + "关" : spec.cost + " 阳光",x,y+71,15,ink);
         if (slot >= 0) {
-          A.fillRR(ctx,r.x+64,y+3,24,24,12,"#266833");
-          drawText(ctx,String(slot+1),r.x+76,y+15,14,"white","center",true);
+          A.fillRR(ctx,r.x+60,y+1,20,20,10,"#266833");
+          drawText(ctx,String(slot+1),r.x+70,y+11,13,"white","center",true);
         }
       });
-      if (!this.pool) {
-        A.fillRR(ctx,237,456,581,133,10,"#1f262e");
-        drawText(ctx,adv ? "本关敌人" : "可能来袭",307,522,17,"#d9dcbe","center",true);
+      if (this.pool) {
+        drawText(ctx,"下排水生植物",735,465,16,"#98e1f5","center",true);
+        drawText(ctx,"▼",735,487,16,"#98e1f5");
+      } else {
+        A.fillRR(ctx,41,513,777,83,10,"#1f262e");
+        drawText(ctx,adv ? "本关敌人" : "可能来袭",130,554,18,"#d9dcbe","center",true);
+        ctx.save();
+        ctx.translate(218,513);
+        ctx.scale(0.5,0.5);
         this.enemies.forEach((kind,i) => {
-          const x = 590 + (2 * i - this.enemies.length + 1) * 31;
-          A.drawZombie(ctx,x,kind === "giant" ? 545 : 526,kind,this.time,false,false,0,1,false,false);
+          const x = 550 + (2 * i - this.enemies.length + 1) * 68;
+          A.drawZombie(ctx,x,kind === "giant" ? 110 : 99,kind,this.time,false,false,0,1,false,false);
         });
+        ctx.restore();
       }
       this._drawGuide(ctx);
       let hint = "点卡片查看技能，点右侧加入阵容，点上方卡槽移除";
       if (adv && this.stage > this.cleared && REWARDS[this.stage - 1]) {
-        hint += "    首胜解锁  " + PLANTS[REWARDS[this.stage - 1]].name + " + " + PLANTS[GARDEN[this.stage]].name;
+        hint += "    首胜解锁  " + stageRewards(this.stage);
       }
       drawText(ctx,this.pickHint || hint,600,617,18,this.pickHint ? "#ffda62" : "white");
       for (const [action,r] of Object.entries(pickButtons(this))) {
@@ -1999,7 +2206,7 @@
       let sub = this.waves.endless ? `你在尸潮中坚守了 ${Math.max(0, this.waves.index)} 波`
         : (victory ? "你成功守住了庭院，僵尸大军溃不成军！" : "防线失守了，重整旗鼓再来一局吧。");
       const next = victory && this.mode === "adventure" && this.stage < STAGE_WAVES.length;
-      if (this.reward) sub = "新植物已解锁  " + PLANTS[this.reward].name + " + " + PLANTS[GARDEN[this.stage]].name;
+      if (this.reward) sub = "新植物已解锁  " + stageRewards(this.stage);
       else if (victory && this.mode === "adventure" && !next) sub = "冒险通关，全部庭院植物已解锁！";
       drawText(ctx, sub, well.x + well.w * 0.5, well.y + 158, 18, "rgb(226,234,240)", "center");
 
