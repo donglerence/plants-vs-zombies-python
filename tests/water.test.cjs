@@ -67,7 +67,6 @@ for (const [mode, sun, seconds] of [["adventure", 200, 36], ["pool", 250, 45]]) 
 }
 
 const patterns = {
-  clover: [25, 0, 0, 0],
   twin: [36, 0, 0, 0],
   medic: [36, 0, 0, 0],
   gust: [52, 0, 0, 0],
@@ -104,6 +103,12 @@ function deploy(key) {
   return game.grid[row][3];
 }
 
+// Let one volley arrive before testing damage, without starting a second volley.
+function landShots() {
+  game.shots = game.shots.filter(shot => shot.advance(2));
+  assert.equal(game.shots.length, 0);
+}
+
 function spawnAt(p, dx, row, kind) {
   game.spawnZombie(kind);
   const z = game.zombies.at(-1);
@@ -122,12 +127,27 @@ for (const [key, expected] of Object.entries(patterns)) {
       spawnAt(p, dx, p.row + lane, p.row ? "snorkel" : "cone");
     }
     game.update(0.05);
+    game.draw();
+    landShots();
     assert.deepEqual(game.zombies.map(z => z.maxHp - z.hp), expected);
     assert.equal(p.hp, p.maxHp - ({siphon: 30, medic: 5}[key] ?? 50));
     assert.equal(game.zombies[0].slow > 0, ["tide", "frostbell", "quake"].includes(key));
     game.draw();
   });
 }
+
+test("shooter waits to fire until jumper lands", () => {
+  const p = deploy("repeater");
+  const z = spawnAt(p, 200, p.row, "pole");
+  p.timer = 0;
+  z.jumping = true;
+  game._updatePlants(0.05);
+  assert.equal(game.peas.length, 0);
+  z.jumping = false;
+  game._updatePlants(0.05);
+  assert.deepEqual(game.peas.map(pea => pea.source), ["repeater"]);
+  game.draw();
+});
 
 for (const key of [...Object.keys(patterns), "peashooter", "snowpea", "repeater", "threepeater", "chomper"]) {
   test(key + " attacks at all biting offsets", () => {
@@ -242,7 +262,7 @@ test("bursts retarget on death and boomerangs hit on the return pass", () => {
   let p = deploy("flurry");
   const weak = spawnAt(p, 150, 0, "normal"), next = spawnAt(p, 210, 0, "normal");
   weak.hp = 10;
-  for (let i = 0; i < 12; i++) game.update(0.05);
+  for (let i = 0; i < 14; i++) game.update(0.05);
   assert.ok(weak.dead);
   assert.equal(next.maxHp - next.hp, 48);
   p = deploy("blade");
@@ -256,11 +276,11 @@ test("bursts retarget on death and boomerangs hit on the return pass", () => {
 test("attack cycles, sun, focus, rear shots and healing", () => {
   let p = deploy("clover");
   spawnAt(p, 300, 0, "bucket");
-  for (let i = 0; i < 4; i++) game._gardenAttack(p, 1);
-  assert.deepEqual(game.suns.map(s => s.value), [25]);
+  game._updatePlants(7);
+  assert.deepEqual(game.suns.map(s => s.value), [25, 25]);
   game.food = 1;
   game.useFood(3, 0);
-  assert.equal(game.suns.length, 3);
+  assert.equal(game.suns.length, 6);
   p = deploy("lance");
   const tank = spawnAt(p, 300, 0, "bucket");
   for (let i = 0; i < 6; i++) game._gardenAttack(p, 1.1);
@@ -271,6 +291,7 @@ test("attack cycles, sun, focus, rear shots and healing", () => {
   p = deploy("twin");
   for (const dx of [-190, 150]) spawnAt(p, dx, 0, "normal");
   game.update(0.05);
+  landShots();
   assert.deepEqual(game.zombies.map(z => z.maxHp - z.hp), [36, 36]);
   p = deploy("medic");
   game.deck.push("wallnut");
@@ -293,6 +314,7 @@ test("lane and water status effects expire and aren't shortened by normal attack
     game.food = 1;
     game.useFood(3, p.row);
     game.update(0.05);
+    landShots();
     assert.ok(z[status] > 5.9);
     if (key === "bubble") assert.ok(!z.submerged);
     if (key === "velvet") assert.equal(z.maxHp - z.hp, 100);
@@ -313,6 +335,7 @@ test("special targeting, knockback, roots and conditional damage", () => {
     const weak = spawnAt(p, 120, 0, "normal"), tank = spawnAt(p, 200, 1, "bucket");
     weak.hp = 99;
     game.update(0.05);
+    landShots();
     assert.equal(weak.hp, key === "hive" ? 3 : 99);
     assert.equal(tank.maxHp - tank.hp, key === "scout" ? 96 : 0);
   }
@@ -442,15 +465,15 @@ test("night trial has no sky sun, pauses moon movement and leaves saves alone", 
   game.food = 1;
   game.useFood(p.col, p.row);
   assert.equal(game.suns.length, 4);
-  assert.equal(p.boost, 6);
+  assert.equal(p.boost, 1.2);
   game.win();
   assert.equal(game.cleared, 8);
 });
 
 const nightHits = {
-  moonbud: [28, 0, 0, 0, 0], stardust: [24, 0, 0, 0, 0], dreambell: [32, 16, 0, 0, 0],
-  glowlamp: [60, 0, 0, 0, 0], duskfern: [50, 50, 50, 0, 0], watchvine: [44, 44, 0, 0, 0],
-  firefly: [60, 60, 0, 60, 0], eclipse: [0, 0, 200, 0, 0], starfall: [76, 0, 0, 0, 76],
+  stardust: [13, 0, 0, 0, 0], dreambell: [36, 18, 0, 18, 0],
+  glowlamp: [66, 66, 0, 0, 0], duskfern: [16, 16, 16, 0, 0], watchvine: [44, 44, 0, 0, 0],
+  firefly: [60, 60, 0, 60, 0], eclipse: [0, 0, 200, 0, 0], starfall: [76, 76, 0, 0, 76],
 };
 for (const [key, damage] of Object.entries(nightHits)) {
   test(key + " survives every biting offset at the final stage's peak HP", () => {
@@ -458,9 +481,9 @@ for (const [key, damage] of Object.entries(nightHits)) {
       const p = deployNight(key);
       const z = spawnAt(p, dx, p.row, "normal");
       z.hp = z.maxHp = 318;
-      game.update(0.05);
+      for (let i = 0; i < 20; i++) game.update(0.05);
       assert.ok(z.hp < z.maxHp);
-      for (let i = 1; i < 400; i++) game.update(0.05);
+      for (let i = 20; i < 400; i++) game.update(0.05);
       assert.ok(z.dead && !p.dead, "failed at " + dx);
     }
   });
@@ -472,12 +495,15 @@ for (const [key, damage] of Object.entries(nightHits)) {
       spawnAt(p, dx, row, dx === 240 ? "giant" : "normal");
     }
     game._gardenAttack(p, 0.05);
+    game.draw();
+    landShots();
     assert.deepEqual(game.zombies.map(z => z.maxHp - z.hp), damage);
     assert.equal(game.zombies[0].slow > 0, key === "duskfern");
     assert.equal(p.hp, p.maxHp - (key === "watchvine" ? 40 : 100));
     game.food = 1;
     game.useFood(p.col, p.row);
     game._gardenAttack(p, 0.05);
+    landShots();
     assert.equal(game.zombies[0].rooted > 0, key === "dreambell");
     if (key === "stardust") assert.ok(game.zombies[2].hp < game.zombies[2].maxHp);
     game.draw();
@@ -485,21 +511,124 @@ for (const [key, damage] of Object.entries(nightHits)) {
 }
 
 test("moonlight and a nearby lamp do not stack, plant food lights other lanes", () => {
-  const p = deployNight("stardust", ["glowlamp", "moonbud"]);
+  const p = deployNight("stardust", ["glowlamp", "moonbud", "dreambell"]);
   game.selectSeed("glowlamp");
   assert.ok(game.tryPlant(2, 1));
   const z = spawnAt(p, 130, p.row, "normal");
   game._gardenAttack(p, 0.05);
-  assert.equal(z.maxHp - z.hp, 36);
+  landShots();
+  assert.equal(z.maxHp - z.hp, 19);
   game.elapsed = 24;
-  game._gardenAttack(p, 1);
-  assert.equal(z.maxHp - z.hp, 72);
+  game._gardenAttack(p, 0.15);
+  landShots();
+  assert.equal(z.maxHp - z.hp, 38);
   game.elapsed = 60;
   assert.equal(game.moonRow, 0);
   game.selectSeed("moonbud");
+  assert.ok(game.tryPlant(1, 4));
+  game.selectSeed("dreambell");
   assert.ok(game.tryPlant(0, 4));
   assert.ok(!game.moonlit(game.grid[4][0]));
   game.food = 1;
   game.useFood(2, 1);
   assert.ok(game.moonlit(game.grid[4][0]));
+  assert.ok(!game.moonlit(game.grid[4][1]));
+});
+
+for (const [key, wait, count, bonus] of [["moonbud",4,1,3], ["clover",7,2,4], ["sunflower",5.5,1,3]]) {
+  test(key + " harvests on time, never attacks and cannot double-spend food", () => {
+    const p = deployNight(key);
+    assert.ok(!p.spec.belt && !p.spec.damage && !p.spec.interval);
+    for (let i = 1; i < wait * 4; i++) game.update(0.25);
+    assert.equal(game.suns.length, 0);
+    game.update(0.25);
+    assert.equal(game.suns.length, count);
+    assert.ok(game.suns.every(s => s.value === 25));
+    game.suns = [];
+    const z = spawnAt(p, 10, 2, "normal");
+    game.elapsed = 24;
+    const timer = p.timer;
+    game.food = 1;
+    game.useFood(3, 2);
+    game.useFood(3, 2);
+    assert.deepEqual([game.food, p.timer, game.suns.length], [0, timer, bonus]);
+    for (let i = 0; i < 40; i++) game.update(0.05);
+    assert.ok(p.hp < p.maxHp);
+    assert.equal(z.hp, z.maxHp);
+    assert.ok(!game.moonlit(p) && !game.shots.length && !game.peas.length);
+    assert.equal(new Set(game.suns.map(s => Math.round(s.x))).size, bonus);
+    game.useShovel(3, 2);
+    game._updatePlants(20);
+    assert.equal(game.suns.length, bonus);
+  });
+}
+
+test("starfall locks the landing sites across a moon change and counts overlaps once", () => {
+  const p = deployNight("starfall");
+  game.elapsed = 11.9;
+  const first = spawnAt(p, 200, 0, "normal"), second = spawnAt(p, 230, 0, "normal");
+  game.update(0.05);
+  first.x += 150;
+  const newcomer = spawnAt(p, 215, 0, "normal");
+  game.state = "paused";
+  game.update(5);
+  assert.equal(game.shots[0].elapsed, 0);
+  game.state = "playing";
+  for (let i = 0; i < 8; i++) game.update(0.05);
+  assert.equal(game.moonRow, 1);
+  assert.equal(second.hp, second.maxHp);
+  game.update(0.05);
+  assert.deepEqual([first, second, newcomer].map(z => z.maxHp - z.hp), [0, 76, 76]);
+  assert.ok(!game.shots.length);
+});
+
+test("firefly reroutes after a kill without bouncing back or jumping out of range", () => {
+  const p = deployNight("firefly");
+  const victims = [[2,120],[2,180],[3,130],[3,220],[2,510]].map(([r,x]) => spawnAt(p,x,r,"normal"));
+  game._gardenAttack(p, 0.05);
+  assert.ok(victims.every(z => z.hp === z.maxHp));
+  const shot = game.shots[0];
+  assert.ok(shot.advance(0.18));
+  assert.equal(victims[0].maxHp - victims[0].hp, 60);
+  game.damageZombie(victims[1], 500);
+  assert.ok(shot.advance(0.01));
+  landShots();
+  assert.deepEqual(victims.slice(2).map(z => z.maxHp - z.hp), [60,60,0]);
+});
+
+test("eclipse drains over time, stops on shovel and clears flights on reset", () => {
+  const p = deployNight("eclipse");
+  const z = spawnAt(p, 200, p.row, "giant");
+  game.update(0.05);
+  assert.equal(z.hp, z.maxHp);
+  game.update(0.2);
+  assert.equal(z.maxHp - z.hp, 66);
+  game.useShovel(3, 2);
+  game.update(0.5);
+  assert.equal(z.maxHp - z.hp, 66);
+  assert.equal(game.shots.length, 0);
+  const fresh = deployNight("needle");
+  spawnAt(fresh, 300, 2, "normal");
+  game.update(0.05);
+  assert.ok(game.shots.length);
+  game.start("pool");
+  assert.equal(game.shots.length, 0);
+});
+
+test("attack previews stay inside the grid and track the moving moon", () => {
+  game.start("night");
+  assert.deepEqual(game.coverage("glowlamp",8,0), [[0,7,8], [1,7,8]]);
+  assert.deepEqual(game.coverage("starfall",3,2), [[2,3,8], [0,3,8]]);
+  assert.deepEqual(game.coverage("watchvine",0,0), [[0,0,1]]);
+  assert.deepEqual(game.coverage("moonbud",1,1), []);
+  game.elapsed = 24;
+  assert.deepEqual(game.coverage("starfall",3,2), [[2,3,8]]);
+});
+
+test("medic can heal without a hostile target", () => {
+  const p = deployNight("medic");
+  p.hp -= 100;
+  game.update(0.05);
+  assert.equal(p.hp, p.maxHp - 55);
+  assert.equal(game.shots.length, 0);
 });

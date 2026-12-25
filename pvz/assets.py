@@ -462,8 +462,15 @@ def _sun_body(surf, cx, cy, t, r):
                  light=(255, 248, 168), outline=(188, 108, 14), outline_w=1.6)
 
 
-def draw_bubble(surf, x, y, t=0.0, snow=False):
+def draw_bubble(surf, x, y, t=0.0, snow=False, source=None):
     """发射物绘制：原版饱满豌豆弹 / 寒冰晶刺豌豆（保留函数名兼容旧接口）。"""
+    if source == "repeater":
+        for dy in (-4, 4):
+            pygame.draw.line(surf, (255, 239, 116), (x - 29, y + dy), (x - 5, y + dy), 2)
+    elif source == "threepeater":
+        for sign in (-1, 1):
+            pygame.draw.polygon(surf, (160, 247, 213),
+                                [(x - 4, y), (x - 22, y + sign * 11), (x - 15, y)])
     tq = int((t % 6.283) * 16)
     _ssaa(surf, x, y, 22, 16, 16, 16, _pea_body, x, y, tq / 16.0, snow,
           bg=(96, 196, 240) if snow else (106, 202, 44), cache_key=("pea", snow, tq))
@@ -1065,6 +1072,182 @@ def _draw_jalapeno(surf, cx, cy, t, flash):
         _pd.polygon(surf, C.WHITE, [(bx + tx - 2, by + 2.5), (bx + tx + 2, by + 2.5), (bx + tx, by + 7)])
 
 
+# ---------------- 攻击特效 ----------------
+def beam(surf, x1, y1, x2, y2, tint, width):
+    pygame.draw.line(surf, tint, (x1, y1), (x2, y2), width)
+
+
+def ring(surf, x, y, w, h, tint, width):
+    pygame.draw.ellipse(surf, tint, (x-w, y-h, 2*w, 2*h), width)
+
+
+def orb(surf, x, y, r, tint):
+    pygame.draw.circle(surf, (31, 43, 65), (x, y), r+1)
+    pygame.draw.circle(surf, tint, (x, y), r)
+    if r >= 5:
+        pygame.draw.circle(surf, C.WHITE, (x-r*0.28, y-r*0.32), r*0.27)
+
+
+def spark(surf, x, y, r, angle, tint):
+    points = []
+    for i in range(10):
+        size = r if i % 2 == 0 else r*0.45
+        a = angle + math.pi*i/5
+        points.append((x + size*math.cos(a), y + size*math.sin(a)))
+    pygame.draw.polygon(surf, tint, points)
+    pygame.draw.polygon(surf, (38, 42, 77), points, 1)
+
+
+def draw_flight(surf, kind, start, end, t):
+    color = C.GARDEN_COLORS[kind]
+    gold, ink = (255, 209, 93), (40, 31, 71)
+    x = start[0] + (end[0]-start[0])*t
+    y = start[1] + (end[1]-start[1])*t
+    angle = math.atan2(end[1]-start[1], end[0]-start[0])
+    if kind == "starfall":
+        # Fixed impact warning, then a falling star.
+        ring(surf, end[0], end[1]+24, 60, 13, color, 2)
+        ring(surf, end[0], end[1]+24, 58*(1-t)+2, 8, C.WHITE, 1)
+        x = end[0]+34*(1-t*t)
+        y = end[1]-132*(1-t*t)
+        beam(surf, x+7, y-35, x, y, color, 8)
+        spark(surf, x, y, 13, 4*t, gold)
+        return
+    if kind == "eclipse":
+        # A dark core and three pulses travelling back from the victim.
+        ring(surf, end[0], end[1], 30-12*t, 34-14*t, color, 3)
+        beam(surf, start[0], start[1], end[0], end[1], ink, 6)
+        beam(surf, start[0], start[1], end[0], end[1], color, 2)
+        orb(surf, start[0]+end[0]-x, start[1]+end[1]-y, 7, color)
+        return
+    if kind in ("pearl", "ember", "hammer", "comet", "medic", "acid"):
+        y -= 4*t*(1-t)*min(90, 24+abs(end[0]-start[0])*0.13)
+    if kind in ("firefly", "hive", "stardust", "twin"):
+        y -= 17*math.sin(math.pi*t)
+    if kind == "firefly" or kind == "hive":
+        for s in (-1, 1):
+            orb(surf, x-3, y+s*(6+3*math.sin(t*25)), 5, C.WHITE)
+        orb(surf, x, y, 8, color)
+        orb(surf, x+3, y-1, 3, ink)
+        beam(surf, x-8, y, x-16, y+4, gold, 3)
+    elif kind in ("stardust", "frostbell", "velvet"):
+        spark(surf, x, y, 11, t*10, color)
+        spark(surf, x, y, 6, t*10+0.5, C.WHITE)
+    elif kind in ("needle", "coral", "fan"):
+        dx = math.cos(angle)
+        dy = math.sin(angle)
+        beam(surf, x-22*dx, y-22*dy, x, y, ink, 7)
+        beam(surf, x-21*dx, y-21*dy, x, y, color, 4)
+        for s in (-1, 1):
+            beam(surf, x-8*dx-s*6*dy, y-8*dy+s*6*dx, x, y, C.WHITE, 3)
+    elif kind == "hammer":
+        a = t*8
+        beam(surf, x, y, x+18*math.sin(a), y+18*math.cos(a), ink, 6)
+        beam(surf, x+11*math.cos(a), y-11*math.sin(a), x-11*math.cos(a), y+11*math.sin(a), gold, 13)
+        orb(surf, x, y, 5, color)
+    elif kind == "bubble" or kind == "pearl":
+        ring(surf, x, y, 13, 13, color, 3)
+        orb(surf, x-5, y-5, 3, C.WHITE)
+        if kind == "pearl":
+            orb(surf, x, y, 9, (249, 221, 255))
+        else:
+            ring(surf, x-14, y+9, 5, 5, color, 2)
+    elif kind == "ember" or kind == "comet":
+        for i in (3, 2, 1):
+            orb(surf, x-i*8, y-i*3, 10-i*2, color)
+        orb(surf, x, y, 11, gold)
+    elif kind == "twin":
+        orb(surf, x, y, 11, color)
+        orb(surf, x+4, y-3, 8, ink)
+    else:
+        orb(surf, x, y, 8, color)
+        if kind == "medic":
+            beam(surf, x-5, y, x+5, y, ink, 3)
+            beam(surf, x, y-5, x, y+5, ink, 3)
+        elif kind == "acid":
+            orb(surf, x-7, y-10, 4, color)
+        else:
+            spark(surf, x-7, y-6, 5, t*8, gold)
+
+
+def draw_cast(surf, kind, start, ends, t, returning, boosted):
+    color = C.GARDEN_COLORS[kind]
+    gold, ink = (255, 209, 93), (40, 31, 71)
+    x = start[0]
+    y = start[1]
+    tx = ends[0][0]
+    ty = ends[0][1]
+    if kind == "duskfern":
+        reach = C.SCREEN_W-x-12 if boosted else min(C.SCREEN_W-x-12, C.CELL_W*4)
+        for i in range(13):
+            u = x-32+(reach+6)*(i+t)/13
+            v = y+29+9*math.sin(3*i+6*t)
+            ring(surf, u, v, 17+12*t, 7+t*5, color, 2)
+            orb(surf, u+6, v-15-13*t, 2, C.WHITE)
+        return
+    if kind in ("glowlamp", "quake", "dreambell", "drum"):
+        if kind == "glowlamp" or kind == "quake":
+            tx = x
+            ty = y
+        r = 14+109*t
+        ring(surf, tx, ty+8, r, r*0.84, color, 4)
+        ring(surf, tx, ty+8, r*0.72, r*0.6, C.WHITE, 2)
+        if kind == "dreambell":
+            for i in range(3):
+                spark(surf, tx+23*i-20, ty-17-28*t, 7, t+i, color)
+        elif kind == "glowlamp":
+            for i in range(8):
+                a = i*math.pi/4
+                beam(surf, x+r*math.cos(a), y+r*math.sin(a), x+0.48*r*math.cos(a), y+0.48*r*math.sin(a), gold, 3)
+        return
+    if kind == "prism":
+        for s in (-1, 0, 1):
+            beam(surf, x, y, C.SCREEN_W-6, y+s*9, color, 4)
+        beam(surf, x, y, C.SCREEN_W-6, y, C.WHITE, 2)
+        return
+    if kind == "blade":
+        progress = 1-t if returning else t
+        tx = x+(ends[len(ends)-1][0]-x)*progress
+        spark(surf, tx, y, 17, 13*t, color)
+        ring(surf, tx, y, 20, 10, C.WHITE, 2)
+        return
+    for end in ends:
+        tx = end[0]
+        ty = end[1]
+        if kind == "watchvine" or kind == "anchor":
+            bend = y-36*math.sin(t*math.pi)
+            mid = (x+tx)/2
+            beam(surf, x, y, mid, bend, ink, 11)
+            beam(surf, mid, bend, tx, ty, ink, 11)
+            beam(surf, x, y, mid, bend, color, 7)
+            beam(surf, mid, bend, tx, ty, color, 7)
+            spark(surf, tx, ty, 15, t*6, gold)
+        elif kind == "briar" or kind == "ivy" or kind == "moss":
+            for i in (-1, 0, 1):
+                beam(surf, tx+i*9, ty+42, tx+i*14, ty+12+17*t, color, 6)
+            ring(surf, tx, ty+40, 30*t+9, 8, color, 2)
+        elif kind == "whirl" or kind == "tide":
+            for i in range(3):
+                ring(surf, tx+7*math.sin(5*t+i), ty+12+i*9, 35-7*i, 9, color, 3)
+            for s in (-1, 1):
+                orb(surf, tx+s*27*math.sin(7*t), ty-12*t, 5, C.WHITE)
+        elif kind == "gust":
+            for i in (-1, 0, 1):
+                ring(surf, tx-20+45*t, ty+i*11, 25-abs(i)*9, 6, color, 2)
+        elif kind == "scout":
+            ring(surf, tx, ty, 22, 22, color, 3)
+            beam(surf, tx-29, ty, tx+29, ty, C.WHITE, 2)
+            beam(surf, tx, ty-29, tx, ty+29, C.WHITE, 2)
+        elif kind == "siphon":
+            for i in range(3):
+                u = (t+i/3)%1
+                orb(surf, tx+(x-tx)*u, ty+(y-ty)*u-17*math.sin(u*math.pi), 6, color)
+        elif kind == "lance":
+            beam(surf, x, y, tx, ty, color, 6)
+            beam(surf, x, y-2, tx, ty-2, C.WHITE, 2)
+            spark(surf, tx, ty, 13, t, gold)
+
+
 def _draw_garden(surf, kind, x, y, t, flash):
     color = C.GARDEN_COLORS[kind]
     ink = (38, 44, 64)
@@ -1085,62 +1268,141 @@ def _draw_garden(surf, kind, x, y, t, flash):
         _pd.polygon(surf, ink, points, 1.8)
         _pd.polygon(surf, C.WHITE, [points[0], (x + dx, y + dy), points[3]])
 
+    def line(ax, ay, bx, by, tint, width):
+        _pd.line(surf, tint, (x + ax, y + ay), (x + bx, y + by), width)
+
+    def dot(dx, dy, r, tint):
+        _pd.circle(surf, tint, (x + dx, y + dy), r)
+
+    def face(dx, dy, gap, mood):
+        for s in (-1, 1):
+            u = dx + gap*s
+            if mood == "sleep":
+                line(u-3, dy, u, dy+2, ink, 2)
+                line(u, dy+2, u+3, dy, ink, 2)
+            else:
+                dot(u, dy, 3.8, ink)
+                dot(u+1, dy-1, 1.5, C.WHITE)
+                if mood == "sharp":
+                    line(u-s*3, dy-3, u+s*4, dy-6, ink, 2)
+        if mood == "happy" or mood == "sleep":
+            line(dx-3, dy+5, dx, dy+7, ink, 1.6)
+            line(dx, dy+7, dx+3, dy+5, ink, 1.6)
+
+    if kind == "moonbud":
+        # A cradled crescent and dangling nectar drop.
+        for s in (-1, 1):
+            oval(s*19, 26, 23, 10, (63, 160, 147), -s*0.27)
+            oval(s*18, 6, 13, 28, (126, 115, 225), s*0.79)
+        oval(0, 9, 22, 17, (192, 165, 252))
+        face(0, 9, 7, "sleep")
+        moon = -24 + math.sin(3*t)*3
+        oval(0, moon, 20, 20, gold)
+        oval(7, moon-5, 15, 15, (64, 61, 142))
+        shard(10, moon-5, 5, 9, color)
+        shard(-26, -17, 4, 7, C.WHITE)
+        return
+    elif kind == "stardust":
+        for s in (-1, 1):
+            oval(s*15, 23, 20, 8, (23, 156, 133), -s*0.45)
+            oval(24*s, 13, 7, 14, (36, 112, 128), s*0.57)
+        oval(0, 8, 17, 15, (48, 172, 159))
+        for i in range(5):
+            a = i*math.tau/5 + 0.4*math.sin(3*t)
+            oval(22*math.sin(a), -11-22*math.cos(a), 8, 18, color, a)
+            shard(30*math.sin(a), -11-30*math.cos(a), 5, 9, gold)
+        oval(0, -11, 14, 14, (50, 75, 126))
+        shard(0, -11, 8, 11, gold)
+        face(0, 12, 6, "sharp")
+        return
+    elif kind == "dreambell":
+        # Twin pendulums swinging in opposite directions.
+        oval(-3, 1, 6, 35, (89, 173, 173), -0.2)
+        for s in (-1, 1):
+            oval(16*s, 24, 21, 10, (64, 162, 150), -s*0.5)
+            oval(12*s, -28, 19, 6, (83, 197, 172), s*0.45)
+            swing = s*(23+5*math.sin(3*t))
+            oval(swing, -11, 15, 19, (146, 101, 217), s*0.15)
+            oval(swing, 2, 20, 7, color)
+            oval(swing, 9, 5, 6, gold)
+            face(swing, -10, 5, "sleep")
+        shard(0, -35, 7, 11, C.WHITE)
+        return
+    elif kind == "glowlamp":
+        oval(0, 28, 27, 8, (68, 76, 121))
+        oval(0, 16, 9, 14, gold)
+        oval(0, -5, 30, 28, (203, 69, 66))
+        for s in (-1, 1):
+            oval(23*s, -5, 6, 20, (245, 132, 54))
+            shard(37*s, -6, 4, 7+3*math.sin(4*t), gold)
+        oval(0, -5, 18+2*math.sin(4*t), 26, (255, 228, 120))
+        face(0, -5, 8, "happy")
+        oval(0, -36, 7, 10, gold)
+        oval(0, -29, 25, 7, (67, 72, 114))
+        oval(0, 20, 21, 6, (67, 72, 114))
+        return
+    elif kind == "duskfern":
+        # Low, swept-back fronds and a forward-facing vapor spout.
+        for i in range(6):
+            oval(-29+i*8, 15-6*i, 8, 20, (51, 129+15*i, 186+10*i), -0.85+0.17*i)
+            shard(-39+i*9, 4-i*7, 5, 9, color)
+        oval(-3, 15, 31, 17, (74, 173, 186))
+        oval(19, 5, 16, 9, color, -0.37)
+        oval(32, 0, 7, 12, (98, 154, 214), -0.3)
+        oval(34, 0, 4, 7, ink, -0.3)
+        face(-7, 14, 8, "sleep")
+        for i in range(3):
+            oval(34+3*i, -10-9*i+3*math.sin(3*t+i), 3+i, 3+i, (195, 239, 252))
+        return
+    elif kind == "watchvine":
+        oval(0, 19, 34, 16, (27, 98, 103))
+        for s in (-1, 1):
+            oval(29*s, 2, 10, 28, (27, 132, 111), s*0.18)
+            oval(34*s, -20, 11, 13, color)
+            shard(36*s, -31+3*math.sin(3*t+s), 7, 14, gold)
+            shard(18*s, -12, 6, 13, C.WHITE)
+        oval(0, 4, 23, 23, (35, 72, 103))
+        oval(0, 6, 20, 12, color)
+        face(0, 5, 9, "sharp")
+        return
+    elif kind == "firefly":
+        for s in (-1, 1):
+            oval(s*14, 25, 20, 8, (36, 155, 122), -s*0.36)
+            oval(s*18, 0, 10, 25, (119, 223, 205), s*(0.7+0.25*math.sin(6*t)))
+            oval(s*13, -17, 5, 13, (54, 124, 111), s*0.6)
+        oval(0, 7, 15, 24, (101, 143, 54))
+        oval(0, 18, 14, 12, color)
+        oval(0, -8, 16, 14, (159, 216, 98))
+        face(0, -8, 7, "happy")
+        for i in range(3):
+            a = i*math.tau/3+t
+            oval(32*math.cos(a), -28+10*math.sin(a), 5, 5, color)
+        return
+    elif kind == "eclipse":
+        oval(0, 25, 23, 9, (105, 53, 123))
+        for i in range(10):
+            a = i*math.tau/10 + t
+            oval(30*math.sin(a), -7-30*math.cos(a), 6, 13, (201, 60, 99), a+0.6)
+        oval(0, -7, 31, 31, (244, 116, 84))
+        oval(3, -10, 28, 28, (45, 27, 87))
+        oval(4, -8, 20, 10+2*math.sin(4*t), color)
+        oval(4, -8, 6, 12, ink)
+        shard(5, -10, 3, 6, C.WHITE)
+        return
+    elif kind == "starfall":
+        for i in range(-2, 3):
+            oval(i*14, 9+2*i*i, 10, 23, (97, 76, 187), i*0.67)
+            shard(i*17, -24+4*i*i+4*math.sin(t*3+i), 5, 10, (138, 208, 254))
+        oval(0, 15, 25, 14, color)
+        face(0, 16, 8, "happy")
+        shard(0, -24+4*math.sin(3*t), 13, 23, (202, 239, 255))
+        shard(0, -24+4*math.sin(3*t), 20, 7, gold)
+        return
+
     oval(0, 15, 6, 21, leaf)
     for side in (-1, 1):
         oval(side * 15, 26, 21, 9, leaf, -side * 0.45)
-    if kind == "moonbud":
-        for s in (-1, 1):
-            oval(s * 21, -8, 12, 27, (105, 115, 212), s * 0.75)
-            oval(s * 13, -17, 10, 23, (191, 184, 255), s * 0.45)
-        oval(0, -30, 13, 13, color)
-        oval(5, -34, 10, 10, (84, 72, 162))
-    elif kind == "stardust":
-        for i in range(5):
-            a = i * math.tau / 5
-            oval(26 * math.sin(a), -6 - 26 * math.cos(a), 8, 17, (37, 156, 162), a)
-            shard(33 * math.sin(a), -6 - 33 * math.cos(a), 6, 9, gold)
-    elif kind == "dreambell":
-        oval(0, -26, 25, 10, (142, 104, 211))
-        for s in (-1, 1):
-            oval(s * 25, -17, 12, 15, (151, 110, 227), s * 0.5)
-            oval(s * 29, -8, 13, 6, color, s * 0.4)
-            oval(s * 31, -3, 4, 5, gold)
-        shard(0, -36, 7, 10, C.WHITE)
-    elif kind == "glowlamp":
-        oval(0, -6, 29, 28, (203, 72, 57))
-        oval(0, -35, 7, 10, gold)
-        oval(0, -26, 22, 7, (74, 67, 119))
-        oval(0, 16, 18, 6, (74, 67, 119))
-        for s in (-1, 1):
-            oval(25 * s, -5, 5, 16, gold)
-    elif kind == "duskfern":
-        for s in (-1, 1):
-            for i in range(4):
-                oval(s * (28 - i * 5), 10 - i * 12, 6, 16, (74, 136 + 23 * i, 212), s * 0.95)
-        shard(0, -28, 7, 17, C.WHITE)
-    elif kind == "watchvine":
-        oval(0, -7, 29, 25, (38, 93, 118))
-        for s in (-1, 1):
-            oval(28 * s, 7, 11, 18, (42, 147, 127), s * 0.35)
-            shard(34 * s, -9, 6, 13, color)
-            shard(13 * s, -26, 10, 17, gold)
-    elif kind == "firefly":
-        for s in (-1, 1):
-            oval(23 * s, 3, 13, 23, (80, 189, 165), s * 0.9)
-            oval(18 * s, -19, 8, 20, (166, 227, 126), s * 0.57)
-        for i in range(3):
-            oval((i - 1) * 28, -30 + 5 * math.sin(t * 3 + i), 5, 5, color)
-    elif kind == "eclipse":
-        for i in range(12):
-            a = i * math.pi / 6 + t * 0.2
-            shard(31 * math.sin(a), -5 + 30 * math.cos(a), 7, 11, (233, 112, 86))
-        oval(0, -5, 30, 29, (66, 41, 101))
-        oval(0, -24, 10, 9, gold)
-    elif kind == "starfall":
-        for i in range(-2, 3):
-            oval(i * 14, -12 + 5 * i * i, 11, 25, (116, 89, 209), i * 0.68)
-            shard(i * 17, -37 + 6 * i * i + 3 * math.sin(t * 2 + i), 6, 11, (181, 241, 255))
-    elif kind == "needle":
+    if kind == "needle":
         for i in range(3):
             oval(0, -27 + i * 13, 12 + i * 9, 15, (39, 138 + i * 14, 82))
         shard(0, -41, 5, 11, gold)
@@ -1293,11 +1555,67 @@ def _draw_garden(surf, kind, x, y, t, flash):
         for i in range(-2, 3):
             oval(13 * i, -14 + 5 * i * i, 11, 22, (208, 113, 211), i * 0.51)
         oval(0, -35, 9, 9, (244, 238, 255))
-    oval(0, -3, 25 if kind in ("briar", "hammer") else 21, 20, color)
-    for side in (-1, 1):
-        _pd.circle(surf, ink, (x + 3 + 8 * side, y - 5), 4)
-        _pd.circle(surf, C.WHITE, (x + 4 + 8 * side, y - 6), 1.6)
-    _pd.line(surf, ink, (x, y + 4), (x + 6, y + 4), 2)
+    if kind == "twin":
+        for s in (-1, 1):
+            oval(15*s, 0, 16, 18, color)
+            dot(16*s, -4, 4, ink)
+            dot(16*s+1, -5, 1.6, C.WHITE)
+            oval(32*s, 3, 7, 9, (95, 83, 171))
+            oval(35*s, 3, 4, 6, ink)
+    elif kind == "clover":
+        for i in range(4):
+            a = i*math.pi/2 + 0.26*math.sin(2*t)
+            oval(20*math.sin(a), -10-20*math.cos(a), 16, 17, (114, 211, 84), a)
+        oval(0, -10, 15, 15, gold)
+        face(0, -11, 6, "happy")
+        shard(25, -31+3*math.sin(4*t), 6, 11, gold)
+    elif kind == "hammer" or kind == "moss" or kind == "anchor":
+        oval(0, 3, 27, 23, color)
+        oval(0, -2, 23, 10, ink)
+        for s in (-1, 1):
+            line(s*6, 0, s*15, -4, gold, 4)
+            dot(s*14, 14, 3, C.WHITE)
+    elif kind == "scout" or kind == "prism":
+        oval(0, 2, 24, 21, color)
+        oval(4, 1, 18, 16, ink)
+        oval(5, 1, 12, 12, (101, 216, 254))
+        shard(6, 1, 6, 11, C.WHITE)
+    elif kind == "needle" or kind == "coral" or kind == "lance":
+        oval(-4, 4, 20, 17, color)
+        face(-5, 3, 7, "sharp")
+        oval(23, 9, 16, 5, ink)
+        shard(36, 9, 10, 6, gold)
+    elif kind == "drum" or kind == "quake" or kind == "briar":
+        oval(0, 3, 27, 18, color)
+        face(0, 1, 11, "sharp")
+        for s in (-1, 1):
+            oval(16*s, 19, 11, 8, color, -s*0.45)
+    elif kind == "whirl" or kind == "gust" or kind == "blade":
+        oval(0, -3, 16, 16, ink)
+        for i in range(3):
+            a = t*4 + i*math.tau/3
+            oval(8*math.cos(a), -3+8*math.sin(a), 5, 9, color, a+0.85)
+        dot(0, -3, 4, gold)
+    elif kind == "tide" or kind == "bubble" or kind == "pearl":
+        oval(0, 7, 25, 17, color)
+        face(1, 4, 9, "happy")
+        oval(1, 23, 27, 6, (65, 188, 183))
+        for s in (-1, 1):
+            dot(30*s, -17+6*math.sin(t*3+s), 4, C.WHITE)
+    elif kind == "medic" or kind == "velvet" or kind == "frostbell":
+        oval(0, 2, 19, 19, color)
+        face(0, -1, 8, "happy")
+        for s in (-1, 1):
+            dot(13*s, 6, 3, (251, 149, 136))
+    elif kind == "siphon" or kind == "ivy" or kind == "acid":
+        oval(0, 2, 17, 24, color)
+        face(1, -1, 7, "sharp")
+        for s in (-1, 1):
+            shard(s*8, 12, 3, 6, C.WHITE)
+    else:
+        oval(0, 1, 22, 18, color)
+        face(0, -1, 9, "sharp")
+        oval(6, 9, 5, 4, ink)
 
 
 def _draw_aquatic(surf, kind, x, y, t, flash):

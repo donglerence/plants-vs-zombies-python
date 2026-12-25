@@ -231,6 +231,7 @@ class Plant:
         self.dead = False
         self.boost = 0.0        # 吃了鱼食后的加持剩余时间
         self._sparkle = 0.0
+        self.action = 0.0
 
     def aux(self) -> float:
         """传给绘制函数的附加状态（地雷装填进度 / 食人鱼咀嚼）。"""
@@ -238,6 +239,7 @@ class Plant:
 
     def update(self, dt: float):
         self.t += dt
+        self.action = max(0, self.action - dt)
         if self.flash > 0:
             self.flash = max(0.0, self.flash - dt * 4)
         if self.boost > 0:
@@ -272,7 +274,8 @@ class Plant:
         if self.boost > 0:
             pulse = 0.5 + 0.5 * math.sin(self.t * 9.0)
             pygame.draw.ellipse(surf, (150, 255, 170), (self.cx - 36, self.cy + 32, 72, 22), 2 + int(pulse * 2))
-        assets.draw_plant(surf, self.kind, self.cx, self.cy, self.t, self.hp / self.max_hp,
+        lift = 5 * math.sin(math.pi * self.action / 0.18)
+        assets.draw_plant(surf, self.kind, self.cx, self.cy - lift, self.t, self.hp / self.max_hp,
                           self.flash, aux=self.aux())
         if self.hp < self.max_hp:
             bar = pygame.Rect(self.cx - 20, self.cy + 47, 40, 4)
@@ -302,25 +305,36 @@ class Plant:
             pygame.draw.rect(surf, (198, 126, 250), fill, border_radius=2)
 
 
-class Sunflower(Plant):
-    kind = "sunflower"
+class SunProducer(Plant):
+    """Production runs independently of targets, combat buffs and plant food."""
 
-    def __init__(self, game, col, row):
+    def __init__(self, kind, game, col, row):
+        self.kind = kind
         super().__init__(game, col, row)
-        self.timer = self.spec.sun_interval * 0.55
+        self.cycle = self.spec.sun_interval * (0.55 if kind == "sunflower" else 0.5)
+        self.timer = self.cycle
 
     def update(self, dt):
         super().update(dt)
+        if self.dead:
+            return
         self.timer -= dt
-        if self.timer <= 0:
-            self.timer = self.spec.sun_interval
-            self.game.spawn_sun_from_plant(self)
+        while self.timer <= 1e-9:
+            self.cycle = self.spec.sun_interval
+            self.timer += self.cycle
+            self.game.spawn_sun_from_plant(self, 2 if self.kind == "clover" else 1)
 
     def feed(self):
-        super().feed()
         self.boost = 1.2
-        for _ in range(3):
-            self.game.spawn_sun_from_plant(self)
+        self.game.spawn_sun_from_plant(self, 4 if self.kind == "clover" else 3)
+
+    def draw(self, surf):
+        super().draw(surf)
+        bar = pygame.Rect(self.cx - 21, self.cy + 39, 42, 6)
+        pygame.draw.rect(surf, (60, 39, 25), bar, border_radius=3)
+        bar.inflate_ip(-2, -2)
+        bar.width = round(40 * (1 - self.timer / self.cycle))
+        pygame.draw.rect(surf, C.GOLD, bar, border_radius=2)
 
 
 class Shooter(Plant):
@@ -356,18 +370,20 @@ class Shooter(Plant):
     def has_target(self) -> bool:
         rows = self.lanes()
         for z in self.game.zombies:
-            if z.row in rows and not z.dead and not z.submerged and self.cx - C.CELL_W / 2 <= z.x <= C.SCREEN_W - 8:
+            if (z.row in rows and not z.dead and not z.jumping and not z.submerged
+                    and self.cx - C.CELL_W / 2 <= z.x <= C.SCREEN_W - 8):
                 return True
         return False
 
     def _shoot(self):
+        self.action = 0.18
         snow = self.kind == "snowpea"
         for row in self.lanes():
             target_y = C.lane_center(row) - 16
             # 三线射手的上下两路豌豆从植物本体出发并平滑斜飞分轨入行
             start_y = self.cy - 16 + (row - self.row) * 20 if self.kind == "threepeater" else target_y
             self.game.peas.append(Pea(self.game, self.cx + 30, start_y, row, self.spec.damage,
-                                      snow=snow, target_y=target_y, origin=self.cx))
+                                      snow=snow, target_y=target_y, origin=self.cx, source=self.kind))
             for _ in range(3):
                 self.game.particles.append(Particle(
                     self.cx + 32, start_y, random.uniform(30, 90), random.uniform(-40, 40),
@@ -425,6 +441,7 @@ class WaterAttacker(Plant):
                       and self.cx - C.CELL_W / 2 <= z.x <= reach), key=lambda z: z.x, default=None)
         if target is None:
             return
+        self.action = 0.18
         self.timer = self.spec.fire_interval / (3 if reed and self.boost > 0 else 1)
         color = (120, 250, 255) if reed else (255, 188, 241)
         y = target.y + (20 if target.submerged else -12)
@@ -621,6 +638,7 @@ class Chomper(Plant):
                     target = z
         if target is None:
             return
+        self.action = 0.18
         self.game.audio.play("chomp", 0.8)
         if target.spec.smash > 0:  # 巨人太大，吞不下，只能咬一口
             target.take_damage(C.CHOMP_VS_GIANT)
@@ -631,14 +649,135 @@ class Chomper(Plant):
             self.chew = C.CHOMP_TIME
 
 
+# These attacks have real flight time. Ground marks stay fixed, homing shots
+# follow their victim, and only a live, targetable enemy can take damage.
+FLYING = {
+    "stardust", "firefly", "eclipse", "starfall", "needle", "twin", "medic", "flurry",
+    "ember", "hammer", "hive", "comet", "fan", "acid", "frostbell", "velvet",
+    "bubble", "coral", "pearl",
+}
+
+
+def aim(z):
+    return z.x, z.y + (18 if z.submerged else -12)
+
+
+class GardenShot:
+    def __init__(self, plant, target, primary, lit, marks=()):
+        self.p = plant
+        self.kind = plant.kind
+        self.primary = primary
+        self.lit = lit
+        self.marks = marks
+        self.retarget_star = self.kind == "stardust" and not plant.boost
+        self.start = plant.cx, plant.cy - 12
+        self.seen = set()
+        self.limit = 6 if self.kind == "firefly" and plant.boost else 3
+        self.elapsed = 0
+        self._lock(target)
+        if self.kind == "eclipse":
+            damage = self.p.spec.damage + min(150, int(target.hp * 0.06))
+            self.drain = int(damage * 1.5) if lit else damage
+            self.pulses = 0
+
+    def _lock(self, z):
+        self.target = z
+        self.end = aim(z)
+        distance = math.dist(self.start, self.end)
+        speed = 1150 if self.kind in ("needle", "flurry", "coral") else 810
+        self.duration = max(0.09, min(0.55, distance / speed))
+        if self.kind == "starfall":
+            self.duration = 0.45
+        elif self.kind == "eclipse":
+            self.duration = 0.2
+
+    def _next(self):
+        candidates = [z for z in self.p.visible() if z not in self.seen]
+        if self.kind == "pearl":
+            return min(candidates, key=lambda z: (z.row != self.p.row, z.x), default=None)
+        if self.kind == "firefly" and self.seen:
+            def distance(z):
+                return math.hypot((z.x - self.start[0]) / C.CELL_W, z.row - self.last_row)
+            nearest = min(candidates, key=distance, default=None)
+            return nearest if nearest and distance(nearest) <= 1.5 else None
+        if self.retarget_star:
+            candidates = [z for z in candidates if z.x <= self.p.cx + 3 * C.CELL_W]
+        return next((z for z in candidates if z.row == self.p.row), None)
+
+    def _land(self):
+        width = 60 if self.kind == "starfall" else C.CELL_W
+        rows = 0 if self.kind == "starfall" else 1
+        for x, row in self.marks:
+            self.p.game.burst(x, C.lane_center(row), 9, C.GARDEN_COLORS[self.kind], spread=115, size=5)
+        # One damage event per victim even when several impact areas overlap.
+        for z in self.p.visible():
+            if any(abs(z.row - row) <= rows and abs(z.x - x) <= width for x, row in self.marks):
+                self.p.hit(z, self.primary, self.lit)
+
+    def advance(self, dt):
+        self.elapsed += dt
+        if self.marks:
+            if self.elapsed + 1e-9 < self.duration:
+                return True
+            self._land()
+            return False
+        if not self.p.valid(self.target):
+            if not self.retarget_star and self.kind not in ("firefly", "pearl", "flurry"):
+                return False
+            replacement = self._next()
+            if not replacement:
+                return False
+            self.start = self.position()
+            self.elapsed = 0
+            self._lock(replacement)
+        self.end = aim(self.target)
+        while self.elapsed + 1e-9 >= self.duration:
+            self.elapsed -= self.duration
+            z = self.target
+            if self.kind == "eclipse":
+                if self.p.dead or not self.p.valid(z):
+                    return False
+                self.pulses += 1
+                # Split the rounded total exactly, including the last point.
+                part = self.drain * self.pulses // 3 - self.drain * (self.pulses - 1) // 3
+                self.p.hit(z, z, False, part)
+                if z.dead or self.pulses == 3:
+                    return False
+                continue
+            self.p.hit(z, self.primary, self.lit)
+            if self.kind not in ("firefly", "pearl"):
+                return False
+            self.seen.add(z)
+            self.start, self.last_row = self.end, z.row
+            nxt = self._next() if len(self.seen) < self.limit else None
+            if not nxt:
+                return False
+            self._lock(nxt)
+        return True
+
+    def position(self):
+        k = min(1, self.elapsed / self.duration)
+        x, y = self.start
+        return x + (self.end[0] - x) * k, y + (self.end[1] - y) * k
+
+    def draw(self, surf):
+        t = min(1, max(0, self.elapsed / self.duration))
+        if self.marks:
+            for x, row in self.marks:
+                assets.draw_flight(surf, self.kind, self.start, (x, C.lane_center(row) - 4), t)
+        else:
+            assets.draw_flight(surf, self.kind, self.start, self.end, t)
+
+
 class GardenPlant(Plant):
-    """Instant hits use enemy positions, independently of the short visual trails."""
+    """Specialist plants select targets, then cast an area effect or launch a projectile."""
 
     def __init__(self, kind, game, col, row):
         self.kind = kind
         super().__init__(game, col, row)
         self.timer = 0
         self.trails = []
+        self.heal_timer = 0
         self.trail_time = 0
         self.attacks = 0
         self.focus = None
@@ -646,17 +785,20 @@ class GardenPlant(Plant):
         self.followups = 0
         self.delay = 0
 
-    def targets(self):
-        water = self.kind in C.WATER_PLANTS
+    def valid(self, z):
+        return (not z.dead and not z.jumping and z.x <= C.SCREEN_W - 8
+                and (z.water if self.kind in C.WATER_PLANTS else not z.submerged))
+
+    def visible(self):
         left = self.cx - C.CELL_W / 2
         if self.kind == "twin":
             left = 0
-        elif self.kind == "quake":
+        elif self.kind in ("quake", "glowlamp", "watchvine"):
             left = self.cx - C.CELL_W
-        visible = [z for z in self.game.zombies if not z.dead and not z.jumping
-                   and left <= z.x <= C.SCREEN_W - 8
-                   and (z.water if water else not z.submerged)]
-        visible.sort(key=lambda z: z.x)
+        return sorted((z for z in self.game.zombies if self.valid(z) and z.x >= left), key=lambda z: z.x)
+
+    def targets(self):
+        visible = self.visible()
         lane = [z for z in visible if z.row == self.row]
         if self.kind == "twin":
             front = [z for z in lane if z.x >= self.cx]
@@ -681,15 +823,16 @@ class GardenPlant(Plant):
                     first.setdefault(z.row, z)
             return list(first.values())
         if self.kind == "pearl":
-            return (lane + [z for z in visible if z.row != self.row])[:3]
+            return (lane or visible)[:1]
         if self.kind in ("briar", "moss", "anchor"):
             return [z for z in lane if z.x <= self.cx + C.CELL_W]
         if self.kind == "whirl" and visible:
             center = (lane or visible)[0]
             return [center] + [z for z in visible if z is not center and abs(z.x - center.x) <= C.CELL_W]
-        if lane and (self.kind == "ember" or (self.kind == "drum" and self.attacks % 3 == 2)):
+        if lane and self.kind == "drum" and self.attacks % 3 == 2:
             center = lane[0].x
-            return [z for z in visible if abs(z.row - self.row) <= 1 and abs(z.x - center) <= C.CELL_W]
+            return [lane[0]] + [z for z in visible if z is not lane[0] and abs(z.row - self.row) <= 1
+                                and abs(z.x - center) <= C.CELL_W]
         if self.kind in ("prism", "blade"):
             return lane
         return lane[:2 if self.kind == "frostbell" else 1]
@@ -697,10 +840,9 @@ class GardenPlant(Plant):
     def feed(self):
         super().feed()
         self.timer = 0
-        if self.kind == "clover":
-            for _ in range(2):
-                self.game.spawn_sun_from_plant(self)
-        elif self.kind == "medic":
+        self.followups = 0
+        if self.kind == "medic":
+            self.heal_timer = 0
             for p in self.game.plants:
                 if not p.dead and p.hp < p.max_hp and abs(p.row - self.row) <= 1 and abs(p.col - self.col) <= 1:
                     p.hp = min(p.max_hp, p.hp + 200)
@@ -737,8 +879,10 @@ class GardenPlant(Plant):
             ally.hp += amount
             self.game.texts.append(FloatingText(f"+{amount:.0f}", ally.cx, ally.cy - 30,
                                                 (126, 255, 143), 19, 0.6, -45))
+            return True
+        return False
 
-    def _strike(self, z, primary):
+    def _strike(self, z, primary, lit):
         damage = self.spec.damage
         kind = self.kind
         if kind == "hammer" and z.armor_hp and not z.armor_broken:
@@ -770,11 +914,21 @@ class GardenPlant(Plant):
             z.x += (primary.x - z.x) * 0.5
         elif kind == "coral" and z.submerged:
             damage *= 2
-        before = z.hp
         z.take_damage(damage, slow=kind in ("frostbell", "tide", "quake"))
         if kind == "acid":
             z.marked = max(z.marked, 3)
-        return round(before - z.hp)
+
+    def hit(self, z, primary, lit, amount=None):
+        color = C.GARDEN_COLORS[self.kind]
+        x, y = aim(z)
+        before = z.hp
+        if amount is not None:
+            z.take_damage(amount)
+        else:
+            self._strike(z, primary, lit)
+        damage = round(before - z.hp)
+        self.game.burst(x, y, 4, color, spread=86, size=4)
+        self.game.texts.append(FloatingText(f"-{damage}", x, y - 22, color, 19, 0.55, -45))
 
     def update(self, dt):
         super().update(dt)
@@ -782,101 +936,65 @@ class GardenPlant(Plant):
         self.trail_time -= dt
         if self.dead:
             return
-        # Each pulse acquires live targets again, including on the way back.
+        if self.kind == "medic":
+            self.heal_timer -= dt
+            if self.heal_timer <= 0 and self._heal_neighbor():
+                self.heal_timer = self.spec.fire_interval / (3 if self.boost else 1)
         followup = self.followups > 0
         if followup:
             self.delay -= dt
-            if self.delay > 0:
+            if self.delay > 1e-9:
                 return
             self.followups -= 1
             self.delay = 0.16
-        elif self.timer > 0:
+        elif self.timer > 1e-9:
             return
         targets = self.targets()
         if not targets:
             return
         if not followup:
             self.attacks += 1
-            self.timer = self.spec.fire_interval / (3 if self.boost > 0 else 1)
+            self.timer = self.spec.fire_interval / (3 if self.boost else 1)
             if self.kind == "flurry":
                 self.followups, self.delay = 2, 0.16
+            elif self.kind == "stardust":
+                self.followups, self.delay = 1, 0.15
             elif self.kind == "blade":
                 self.followups, self.delay = 1, 0.45
-            elif self.kind == "clover" and self.attacks % 4 == 0:
-                self.game.spawn_sun_from_plant(self)
-            elif self.kind == "medic":
-                self._heal_neighbor()
-        self.trail_time = min(0.2, self.spec.fire_interval * 0.7)
-        self.trails.clear()
-        start = (self.cx, self.cy - 12)
-        color = C.GARDEN_COLORS[self.kind]
-        for z in targets:
-            end = (z.x, z.y + (18 if z.submerged else -12))
-            points = [start, end]
-            if followup and self.kind == "blade":
-                points.reverse()
-            if self.kind in ("ember", "pearl", "hammer", "comet", "clover", "hive", "medic", "bubble"):
-                points = [(start[0] + (end[0] - start[0]) * i / 12,
-                           start[1] + (end[1] - start[1]) * i / 12 - i * (12 - i)) for i in range(13)]
-            self.trails.append(points)
-            if self.kind in ("pearl", "firefly"):
-                start = end
-            damage = self._strike(z, targets[0])
-            self.game.burst(*end, 6, color, spread=86, size=4)
-            self.game.texts.append(FloatingText(f"-{damage}", end[0], end[1] - 22, color, 19, 0.55, -45))
+        self.action = 0.18
+        lit = self.game.moonlit(self)
+        first = targets[0]
+        if self.kind in ("starfall", "ember"):
+            marks = [(z.x, z.row) for z in targets]
+            self.game.shots.append(GardenShot(self, first, first, lit, marks))
+        elif self.kind in FLYING:
+            for z in targets:
+                self.game.shots.append(GardenShot(self, z, first, lit))
+        else:
+            self.trail_span = 0.55 if self.kind == "duskfern" else 0.36
+            self.trail_time = self.trail_span
+            self.trails = [aim(z) for z in targets]
+            self.returning = followup
+            for z in targets:
+                self.hit(z, first, lit)
         self.game.audio.play("shoot", 0.4)
 
-    def draw(self, surf):
-        super().draw(surf)
+    def draw_cast(self, surf):
         if self.trail_time > 0:
-            color = C.GARDEN_COLORS[self.kind]
-            for points in self.trails:
-                if self.kind != "briar":
-                    pygame.draw.lines(surf, color, False, points, 6)
-                    pygame.draw.lines(surf, C.WHITE, False, points, 2)
-                if self.kind == "blade":
-                    progress = 1 - self.trail_time / 0.2
-                    x, y = pygame.Vector2(points[0]).lerp(points[1], progress)
-                    angle = 12 * progress
-                    dx, dy = 13 * math.cos(angle), 13 * math.sin(angle)
-                    pygame.draw.lines(surf, color, False, [(x + dx, y + dy), (x, y), (x - dy, y + dx)], 6)
-                    pygame.draw.circle(surf, C.WHITE, (x, y), 3)
-                elif self.kind in ("briar", "ember", "tide", "hammer", "drum", "quake", "whirl", "anchor", "gust", "moss"):
-                    pygame.draw.circle(surf, color, points[-1], int(40 - 140 * self.trail_time), 3)
-                elif self.kind in ("pearl", "bubble", "comet", "clover", "hive", "medic"):
-                    pygame.draw.circle(surf, color, points[6], 9)
-                    pygame.draw.circle(surf, C.WHITE, points[6], 6)
+            assets.draw_cast(surf, self.kind, (self.cx, self.cy - 12), self.trails,
+                             1 - self.trail_time / self.trail_span, self.returning, self.boost > 0)
 
 
 class NightPlant(GardenPlant):
-    """Night seeds use the same hit timing as garden seeds, with a moving moonlit lane."""
-
-    def __init__(self, kind, game, col, row):
-        super().__init__(kind, game, col, row)
-        self.harvest = self.spec.sun_interval / 2
-
-    def update(self, dt):
-        if self.kind == "moonbud" and not self.dead:
-            self.harvest -= dt
-            if self.harvest <= 0:
-                self.game.spawn_sun_from_plant(self)
-                self.harvest += self.spec.sun_interval
-        super().update(dt)
-
     def feed(self):
         super().feed()
-        if self.kind == "moonbud":
-            for _ in range(3):
-                self.game.spawn_sun_from_plant(self)
-        elif self.kind == "dreambell":
+        if self.kind == "dreambell":
             self.attacks = 2
         elif self.kind == "watchvine":
             self.hp = min(self.max_hp, self.hp + 800)
 
     def targets(self):
-        left = self.cx - (C.CELL_W if self.kind == "watchvine" else C.CELL_W / 2)
-        visible = sorted((z for z in self.game.zombies if not z.dead and not z.jumping
-                          and not z.submerged and left <= z.x <= C.SCREEN_W - 8), key=lambda z: z.x)
+        visible = self.visible()
         lane = [z for z in visible if z.row == self.row]
         if self.kind == "starfall":
             own = lane if self.boost else lane[:1]
@@ -885,43 +1003,28 @@ class NightPlant(GardenPlant):
             return lane if self.boost else [z for z in lane[:1] if z.x <= self.cx + C.CELL_W * 3]
         if self.kind == "duskfern":
             return lane if self.boost else [z for z in lane if z.x <= self.cx + C.CELL_W * 4]
+        if self.kind == "glowlamp":
+            return [z for z in visible if abs(z.row - self.row) <= 1 and abs(z.x - self.cx) <= C.CELL_W]
         if self.kind == "watchvine":
-            return [z for z in lane if z.x <= self.cx + C.CELL_W]
+            return [z for z in lane if abs(z.x - self.cx) <= C.CELL_W]
         if self.kind == "eclipse":
             return sorted(lane, key=lambda z: -z.hp)[:2 if self.boost else 1]
-        if self.kind == "firefly" and lane:
-            chain = lane[:1]
-            while len(chain) < (6 if self.boost else 3):
-                last = chain[-1]
+        if self.kind == "dreambell" and lane:
+            first = lane[0]
+            return [first] + [z for z in visible if z is not first and abs(z.row - self.row) <= 1
+                              and abs(z.x - first.x) <= C.CELL_W]
+        return lane[:1]
 
-                def distance(z):
-                    return math.hypot((z.x - last.x) / C.CELL_W, z.row - last.row)
-
-                nearest = min((z for z in visible if z not in chain), key=distance, default=None)
-                if nearest is None or distance(nearest) > 1.5:
-                    break
-                chain.append(nearest)
-            return chain
-        return lane[:2 if self.kind == "dreambell" else 1]
-
-    def _strike(self, z, primary):
+    def _strike(self, z, primary, lit):
         damage = self.spec.damage
-        if self.kind == "moonbud" and z.x <= self.cx + C.CELL_W:
-            damage *= 2
-        elif self.kind == "dreambell":
+        if self.kind == "dreambell":
             if z is not primary:
                 damage //= 2
             if self.attacks % 3 == 0:
                 z.rooted = max(z.rooted, 0.6 if z.spec.smash else 1.2)
         elif self.kind == "watchvine":
             self.hp = min(self.max_hp, self.hp + 30)
-        elif self.kind == "eclipse":
-            damage += min(150, int(z.hp * 0.06))
-        if self.game.moonlit(self):
-            damage = int(damage * 1.5)
-        before = z.hp
-        z.take_damage(damage, slow=self.kind == "duskfern")
-        return round(before - z.hp)
+        z.take_damage(int(damage * 1.5) if lit else damage, slow=self.kind == "duskfern")
 
     def draw(self, surf):
         if self.game.moonlit(self):
@@ -930,9 +1033,9 @@ class NightPlant(GardenPlant):
 
 
 PLANT_CLASSES = {
-    **{key: partial(NightPlant, key) for key in C.NIGHT_PLANTS},
-    **{key: partial(GardenPlant, key) for key in C.GARDEN},
-    "sunflower": Sunflower,
+    **{key: partial(NightPlant, key) for key in C.NIGHT_PLANTS if not C.PLANTS[key].sun_interval},
+    **{key: partial(GardenPlant, key) for key in C.GARDEN if not C.PLANTS[key].sun_interval},
+    **{key: partial(SunProducer, key) for key, spec in C.PLANTS.items() if spec.sun_interval},
     "peashooter": Peashooter,
     "wallnut": WallNut,
     "snowpea": SnowPea,
@@ -950,7 +1053,8 @@ PLANT_CLASSES = {
 
 # ---------------- 泡泡（发射物） ----------------
 class Pea:
-    def __init__(self, game, x, y, row, damage, snow=False, target_y=None, origin=None):
+    def __init__(self, game, x, y, row, damage, snow=False, target_y=None, origin=None, source=None):
+        self.source = source
         self.origin = origin
         self.game = game
         self.x, self.y = float(x), float(y)
@@ -988,7 +1092,7 @@ class Pea:
             self.dead = True
 
     def draw(self, surf):
-        assets.draw_bubble(surf, self.x, self.y, self.t, self.snow)
+        assets.draw_bubble(surf, self.x, self.y, self.t, self.snow, self.source)
 
 
 # ---------------- 僵尸 ----------------

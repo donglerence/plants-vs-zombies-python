@@ -14,7 +14,7 @@ from . import assets
 from . import audio
 from . import ui
 from . import config as C
-from .entities import (PLANT_CLASSES, Corpse, FireWave, FloatingText, LawnMower, Particle,
+from .entities import (PLANT_CLASSES, Corpse, FireWave, FloatingText, GardenPlant, LawnMower, Particle,
                        Sun, Zombie)
 from .level import MODES, WaveManager
 
@@ -105,6 +105,7 @@ class Game:
         self.lilies = []
         self.zombies = []
         self.peas = []
+        self.shots = []
         self.suns = []
         self.particles = []
         self.texts = []
@@ -146,7 +147,7 @@ class Game:
         return int(self.elapsed / C.MOON_PERIOD) % C.ROWS if self.night else -1
 
     def moonlit(self, plant):
-        if not self.night or plant.kind not in C.NIGHT_PLANTS:
+        if not self.night or plant.kind not in C.NIGHT_PLANTS or not plant.spec.damage:
             return False
         return plant.row == self.moon_row or any(
             p.kind == "glowlamp" and not p.dead and
@@ -646,6 +647,8 @@ class Game:
         self.deselect()
 
     def use_food(self, col: int, row: int) -> None:
+        if self.food <= 0 or self.state != "playing":
+            return
         plant = self.grid[row][col]
         if plant is None and self.is_water(row):
             plant = self.lily_grid[row][col]
@@ -685,9 +688,14 @@ class Game:
         self.texts.append(FloatingText(f"+{sun.value}", sun.x, sun.y - 16,
                                        (255, 240, 170), 22, 0.8, -46))
 
-    def spawn_sun_from_plant(self, plant) -> None:
-        self.suns.append(Sun(plant.cx + random.uniform(-6, 6), plant.cy - 10,
-                             plant.cy + 28, plant.spec.sun_amount, hop=True))
+    def spawn_sun_from_plant(self, plant, count=1) -> None:
+        # Fan out multiple drops so each can be tapped even beside the fence.
+        first = max(C.BOARD_X + 22, min(plant.cx - (count - 1) * 21, C.BOARD_RIGHT - 22 - (count - 1) * 42))
+        for i in range(count):
+            sun = Sun(plant.cx + random.uniform(-6, 6), plant.cy - 10, plant.cy + 28, plant.spec.sun_amount, hop=True)
+            if count > 1:
+                sun.vx = (first + 42 * i - sun.x) / 0.86
+            self.suns.append(sun)
 
     def spawn_zombie(self, kind: str) -> None:
         avoid = set(self.recent_rows[-2:])
@@ -868,6 +876,7 @@ class Game:
                 target = random.uniform(C.BOARD_Y + 70, C.BOARD_BOTTOM - 40)
                 self.suns.append(Sun(x, C.HUD_H + 8, target))
 
+        self.shots = [s for s in self.shots if s.advance(dt)]
         for plant in self.plants:
             plant.update(dt)
         for zombie in self.zombies:
@@ -986,6 +995,11 @@ class Game:
             for zombie in self.zombies:
                 if zombie.row == row:
                     zombie.draw(surf)
+        for plant in self.plants:
+            if isinstance(plant, GardenPlant):
+                plant.draw_cast(surf)
+        for shot in self.shots:
+            shot.draw(surf)
         for fire in self.fires:
             fire.draw(surf)
         for pea in self.peas:
@@ -998,6 +1012,29 @@ class Game:
         for text in self.texts:
             text.draw(surf)
         self.draw_announcement(surf)
+
+    def coverage(self, key, col, row):
+        """Grid cells for direct targeting or a fixed area. Splash and bounces depend on enemies."""
+        if C.PLANTS[key].sun_interval or key in ("wallnut", "lilypad"):
+            return []
+        rows, first, last = (row,), col, C.COLS - 1
+        if key in ("glowlamp", "quake", "cherrybomb", "mine"):
+            rows, first, last = (row - 1, row, row + 1), col - 1, col + 1
+        elif key in ("twin", "jalapeno"):
+            first = 0
+        elif key == "watchvine":
+            first, last = col - 1, col + 1
+        elif key in ("briar", "moss", "anchor", "shellroot", "chomper"):
+            last = col + 1
+        elif key in ("stardust", "duskfern"):
+            last = col + (3 if key == "stardust" else 4)
+        elif key in ("fan", "threepeater", "scout", "hive"):
+            rows = (row - 1, row, row + 1)
+        elif key in ("coral", "tide", "whirl", "pearl"):
+            rows = C.WATER_ROWS
+        elif key == "starfall" and row != self.moon_row:
+            rows = (row, self.moon_row)
+        return [(r, max(0, first), min(C.COLS - 1, last)) for r in rows if 0 <= r < C.ROWS]
 
     def draw_placement(self, surf) -> None:
         if self.state != "playing" or self.selected is None:
@@ -1022,9 +1059,11 @@ class Game:
 
         valid = self.can_place(col, row)
         if valid:
-            # 原版十字行列辅助高亮，方便对齐防线
-            surf.blit(ui.tinted((C.BOARD_W, C.CELL_H), (220, 255, 180), 16), (C.BOARD_X, y))
-            surf.blit(ui.tinted((C.CELL_W, C.BOARD_H), (220, 255, 180), 16), (x, C.BOARD_Y))
+            for r, first, last in self.coverage(self.selected, col, row):
+                rect = pygame.Rect(C.BOARD_X + first * C.CELL_W, C.BOARD_Y + r * C.CELL_H,
+                                   (last - first + 1) * C.CELL_W, C.CELL_H).inflate(-6, -6)
+                surf.blit(ui.tinted(rect.size, (169, 255, 202), 38), rect)
+                pygame.draw.rect(surf, (161, 252, 196), rect, 2, border_radius=8)
         surf.blit(ui.tinted((C.CELL_W, C.CELL_H), (240, 255, 210) if valid else (230, 84, 72), 44),
                   (x, y))
         img = assets.plant_sprite(self.selected, 1.0, shadow=False).copy()

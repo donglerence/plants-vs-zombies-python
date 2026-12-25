@@ -472,9 +472,16 @@ class GameTestCase(unittest.TestCase):
         self.assertIn("briar", g.unlocked)
         self.assertNotIn("frostbell", g.unlocked)
 
+    def land_shots(self):
+        # Isolate one volley, advancing its flights without firing the next one.
+        self.g.shots = [s for s in self.g.shots if s.advance(2)]
+        self.assertFalse(self.g.shots)
+
     def test_point_blank_from_both_sides(self):
         g = self.g
         for key in (*C.GARDEN, "peashooter", "repeater", "snowpea", "threepeater", "chomper"):
+            if C.PLANTS[key].sun_interval:
+                continue
             for dx in (-32, -18, 0, 62):
                 with self.subTest(key=key, dx=dx):
                     g.start("pool")
@@ -550,25 +557,25 @@ class GameTestCase(unittest.TestCase):
         velvet.hp = 150
         medic.update(0.05)
         self.assertEqual(velvet.hp, 195)
+        self.land_shots()
         acid.feed()
         velvet.feed()
         self.assertEqual(z.marked, 6)
         before = z.hp
         velvet.update(0.05)
+        self.land_shots()
         self.assertEqual(before - z.hp, 125)
         ivy.update(0.05)
         z.update(0.1)
         self.assertEqual(z.x, 880)
-        for _ in range(4):
-            clover.update(1)
-        self.assertEqual([s.value for s in g.suns], [25])
+        clover.update(7)
+        self.assertEqual([s.value for s in g.suns], [25, 25])
         clover.feed()
-        self.assertEqual(len(g.suns), 3)
+        self.assertEqual(len(g.suns), 6)
 
     def test_garden_attack_patterns(self):
         g = self.g
         cases = {
-            "clover": [25, 0, 0, 0],
             "twin": [36, 0, 0, 0],
             "medic": [36, 0, 0, 0],
             "gust": [52, 0, 0, 0],
@@ -606,6 +613,8 @@ class GameTestCase(unittest.TestCase):
                     z.x = p.cx + dx
                     g.zombies.append(z)
                 p.update(0.05)
+                g.draw()
+                self.land_shots()
                 self.assertEqual([z.max_hp - z.hp for z in g.zombies], expected)
                 self.assertEqual(p.hp, p.max_hp - {"siphon": 30, "medic": 5}.get(key, 50))
                 self.assertEqual(g.zombies[0].slow > 0, key in ("tide", "frostbell", "quake"))
@@ -677,6 +686,21 @@ class GameTestCase(unittest.TestCase):
         bucket.take_damage(360)
         self.assertTrue(bucket.armor_broken)
         self.assertEqual(bucket.visual_kind, "normal")
+
+    def test_shooter_waits_to_fire_until_jumper_lands(self):
+        g = self.g
+        self.assertTrue(self.plant(1, 0, "repeater"))
+        shooter = g.grid[0][1]
+        shooter.timer = 0
+        z = Zombie(g, "pole", 0)
+        z.x = shooter.cx + 200
+        g.zombies.append(z)
+        z.jumping = True
+        shooter.update(0.05)
+        self.assertFalse(g.peas)
+        z.jumping = False
+        shooter.update(0.05)
+        self.assertEqual([pea.source for pea in g.peas], ["repeater"])
 
     def test_shooter_ignores_offscreen_zombies(self) -> None:
         g = self.g
@@ -965,6 +989,8 @@ class GameTestCase(unittest.TestCase):
     def test_night_plants_fight_at_all_biting_offsets(self):
         g = self.g
         for key in C.NIGHT_PLANTS:
+            if C.PLANTS[key].sun_interval:
+                continue
             for dx in (-32, -18, 0, 62):
                 with self.subTest(key=key, dx=dx):
                     p = self.night_plant(key)
@@ -976,6 +1002,108 @@ class GameTestCase(unittest.TestCase):
                     self.tick(19, fps=20)
                     self.assertTrue(z.dead)
                     self.assertFalse(p.dead)
+
+    def test_producers_harvest_without_combat_and_never_attack(self):
+        g = self.g
+        for key, wait, count, bonus in (("moonbud", 4, 1, 3), ("clover", 7, 2, 4), ("sunflower", 5.5, 1, 3)):
+            with self.subTest(key=key):
+                p = self.night_plant(key)
+                self.assertFalse(p.spec.belt_weight or p.spec.damage or p.spec.fire_interval)
+                self.tick(wait - 0.25, fps=4)
+                self.assertFalse(g.suns)
+                g.update(0.25)
+                self.assertEqual(len(g.suns), count)
+                self.assertTrue(all(s.value == 25 for s in g.suns))
+                g.suns.clear()
+                z = Zombie(g, "normal", 2)
+                z.x = p.cx + 10
+                g.zombies.append(z)
+                g.food = 1
+                g.elapsed = 24
+                before = p.timer
+                g.use_food(3, 2)
+                g.use_food(3, 2)
+                self.assertEqual((g.food, p.timer, len(g.suns)), (0, before, bonus))
+                self.tick(2, fps=20)
+                self.assertLess(p.hp, p.max_hp)
+                self.assertEqual(z.hp, z.max_hp)
+                self.assertFalse(g.shots or g.peas or g.moonlit(p))
+                self.assertEqual(len(set(round(s.x) for s in g.suns)), bonus)
+                g.use_shovel(3, 2)
+                p.update(20)
+                self.assertEqual(len(g.suns), bonus)
+
+    def test_starfall_locks_positions_at_launch_and_counts_overlaps_once(self):
+        g = self.g
+        p = self.night_plant("starfall")
+        g.elapsed = 11.9
+        for dx in (200, 230):
+            z = Zombie(g, "normal", 0)
+            z.x = p.cx + dx
+            g.zombies.append(z)
+        g.update(0.05)
+        first, second = g.zombies
+        first.x += 150
+        newcomer = Zombie(g, "normal", 0)
+        newcomer.x = p.cx + 215
+        g.zombies.append(newcomer)
+        g.state = "paused"
+        g.update(5)
+        self.assertEqual(g.shots[0].elapsed, 0)
+        g.state = "playing"
+        self.tick(0.4, fps=20)
+        self.assertEqual(g.moon_row, 1)
+        self.assertEqual(second.hp, second.max_hp)
+        g.update(0.05)
+        self.assertEqual([z.max_hp - z.hp for z in g.zombies], [0, 76, 76])
+        self.assertFalse(g.shots)
+
+    def test_chain_switches_targets_after_kill_and_does_not_repeat(self):
+        g = self.g
+        p = self.night_plant("firefly")
+        for row, dx in ((2, 120), (2, 180), (3, 130), (3, 220), (2, 510)):
+            z = Zombie(g, "normal", row)
+            z.x = p.cx + dx
+            g.zombies.append(z)
+        p.update(0.05)
+        self.assertTrue(all(z.hp == z.max_hp for z in g.zombies))
+        self.assertTrue(g.shots[0].advance(0.18))
+        self.assertEqual(g.zombies[0].hp, 140)
+        g.zombies[1].take_damage(500)
+        self.assertTrue(g.shots[0].advance(0.01))
+        self.land_shots()
+        self.assertEqual([z.hp for z in g.zombies[2:]], [140, 140, 200])
+
+    def test_eclipse_ticks_cancel_when_uprooted_and_new_round_clears_shots(self):
+        g = self.g
+        p = self.night_plant("eclipse")
+        z = Zombie(g, "giant", 2)
+        z.x = p.cx + 200
+        g.zombies.append(z)
+        g.update(0.05)
+        self.assertEqual(z.hp, z.max_hp)
+        g.update(0.2)
+        self.assertEqual(z.max_hp - z.hp, 66)
+        g.use_shovel(3, 2)
+        g.update(0.5)
+        self.assertEqual(z.max_hp - z.hp, 66)
+        self.assertFalse(g.shots)
+        self.assertTrue(self.plant(3, 2, "needle"))
+        g.update(0.05)
+        self.assertTrue(g.shots)
+        g.start("pool")
+        self.assertFalse(g.shots)
+
+    def test_coverage_follows_moon_and_clips_at_edges(self):
+        g = self.g
+        self.battle("night")
+        self.assertEqual(g.coverage("moonbud", 1, 1), [])
+        self.assertEqual(g.coverage("glowlamp", 8, 0), [(0, 7, 8), (1, 7, 8)])
+        self.assertEqual(g.coverage("starfall", 3, 2), [(2, 3, 8), (0, 3, 8)])
+        g.elapsed = 24
+        self.assertEqual(g.coverage("starfall", 3, 2), [(2, 3, 8)])
+        self.assertEqual(g.coverage("watchvine", 0, 0), [(0, 0, 1)])
+        self.assertEqual(set(C.PLANTS), set(C.PLANT_ROLES))
 
     def test_night_production_and_moonlight(self):
         g = self.g
@@ -1000,20 +1128,19 @@ class GameTestCase(unittest.TestCase):
         g.food = 1
         g.use_food(p.col, p.row)
         self.assertEqual(len(g.suns), 4)
-        self.assertEqual(p.boost, 6)
+        self.assertEqual(p.boost, 1.2)
 
     def test_night_hits_and_special_effects(self):
         g = self.g
         patterns = {
-            "moonbud": [28, 0, 0, 0, 0],
-            "stardust": [24, 0, 0, 0, 0],
-            "dreambell": [32, 16, 0, 0, 0],
-            "glowlamp": [60, 0, 0, 0, 0],
-            "duskfern": [50, 50, 50, 0, 0],
+            "stardust": [13, 0, 0, 0, 0],
+            "dreambell": [36, 18, 0, 18, 0],
+            "glowlamp": [66, 66, 0, 0, 0],
+            "duskfern": [16, 16, 16, 0, 0],
             "watchvine": [44, 44, 0, 0, 0],
             "firefly": [60, 60, 0, 60, 0],
             "eclipse": [0, 0, 200, 0, 0],
-            "starfall": [76, 0, 0, 0, 76],
+            "starfall": [76, 76, 0, 0, 76],
         }
         for key, damage in patterns.items():
             with self.subTest(key=key):
@@ -1024,12 +1151,15 @@ class GameTestCase(unittest.TestCase):
                     z.x = p.cx + dx
                     g.zombies.append(z)
                 p.update(0.05)
+                g.draw()
+                self.land_shots()
                 self.assertEqual([z.max_hp - z.hp for z in g.zombies], damage)
                 self.assertEqual(g.zombies[0].slow > 0, key == "duskfern")
                 self.assertEqual(p.hp, p.max_hp - (40 if key == "watchvine" else 100))
                 g.food = 1
                 g.use_food(p.col, p.row)
                 p.update(0.05)
+                self.land_shots()
                 self.assertEqual(g.zombies[0].rooted > 0, key == "dreambell")
                 if key == "stardust":
                     self.assertLess(g.zombies[2].hp, g.zombies[2].max_hp)
@@ -1043,17 +1173,21 @@ class GameTestCase(unittest.TestCase):
         z.x = p.cx + 130
         g.zombies.append(z)
         p.update(0.05)
-        self.assertEqual(z.max_hp - z.hp, 36)
+        self.land_shots()
+        self.assertEqual(z.max_hp - z.hp, 19)
         g.elapsed = 24
-        p.update(1)
-        self.assertEqual(z.max_hp - z.hp, 72)
+        p.update(0.15)
+        self.land_shots()
+        self.assertEqual(z.max_hp - z.hp, 38)
         g.elapsed = 60
         self.assertEqual(g.moon_row, 0)
-        self.assertTrue(self.plant(0, 4, "moonbud"))
+        self.assertTrue(self.plant(0, 4, "eclipse"))
+        self.assertTrue(self.plant(1, 4, "moonbud"))
         self.assertFalse(g.moonlit(g.grid[4][0]))
         g.food = 1
         g.use_food(2, 1)
         self.assertTrue(g.moonlit(g.grid[4][0]))
+        self.assertFalse(g.moonlit(g.grid[4][1]))
 
     def test_adventure_pressure_pauses_and_caps(self):
         g = self.g

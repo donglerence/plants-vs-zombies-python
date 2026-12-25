@@ -68,29 +68,29 @@
   const PLANT_ORDER = [...POOL_CATALOG, ...NIGHT_PLANTS];
 
   const PLANTS = {
-    moonbud: { key: "moonbud", name: "月酿花", desc: "每1.4秒打14，一格内翻倍。每8秒产25阳光，首次4秒。", cost: 50, cd: 6, hp: 660, belt: 0,
-      damage: 14, interval: 1.4, color: "#ffe495", sunInt: 8, sunAmt: 25 },
-    stardust: { key: "stardust", name: "星屑草", desc: "每0.85秒打24，射程3格。", cost: 0, cd: 9, hp: 460, belt: 0,
-      damage: 24, interval: 0.85, color: "#a3f4ed" },
-    dreambell: { key: "dreambell", name: "眠铃兰", desc: "每1.8秒打前两只32和16。第三击定身1.2秒，巨人减半。", cost: 100, cd: 7, hp: 640, belt: 0,
-      damage: 32, interval: 1.8, color: "#c79dff" },
-    glowlamp: { key: "glowlamp", name: "夜灯笼", desc: "每1.25秒打40。周围九宫格的夜生植物持续获得月光加成。", cost: 100, cd: 9, hp: 700, belt: 0,
-      damage: 40, interval: 1.25, color: "#ffb05d" },
-    duskfern: { key: "duskfern", name: "暮雾蕨", desc: "每1.6秒扫过前方4格，各打50并减速3秒。", cost: 125, cd: 9, hp: 560, belt: 0,
-      damage: 50, interval: 1.6, color: "#7dc7fc" },
+    moonbud: { key: "moonbud", name: "月酿花", desc: "只产阳光。首颗等4秒，之后每8秒产25。", cost: 50, cd: 6, hp: 660, belt: 0,
+      color: "#ffe495", sunInt: 8, sunAmt: 25 },
+    stardust: { key: "stardust", name: "星屑草", desc: "每0.95秒抛两枚星镖，各打13，射程3格。", cost: 0, cd: 9, hp: 520, belt: 0,
+      damage: 13, interval: 0.95, color: "#a3f4ed" },
+    dreambell: { key: "dreambell", name: "眠铃兰", desc: "每1.8秒鸣铃打36，周围一格打18。每第三击定身。", cost: 100, cd: 7, hp: 640, belt: 0,
+      damage: 36, interval: 1.8, color: "#c79dff" },
+    glowlamp: { key: "glowlamp", name: "夜灯笼", desc: "照亮九宫格，每1.65秒闪光打44，自身也享受月光加成。", cost: 100, cd: 9, hp: 700, belt: 0,
+      damage: 44, interval: 1.65, color: "#ffb05d" },
+    duskfern: { key: "duskfern", name: "暮雾蕨", desc: "前方4格持续起雾，每0.5秒打16，减速3秒。", cost: 125, cd: 9, hp: 560, belt: 0,
+      damage: 16, interval: 0.5, color: "#7dc7fc" },
     watchvine: { key: "watchvine", name: "夜巡藤", desc: "每1.1秒扫击前后各一格，每命中一只打44并回血30。", cost: 150, cd: 14, hp: 2000, belt: 0,
       damage: 44, interval: 1.1, color: "#80d098" },
-    firefly: { key: "firefly", name: "流萤兰", desc: "每1.5秒从同行出发，就近跨行连击最多3只，各60。", cost: 175, cd: 10, hp: 460, belt: 0,
+    firefly: { key: "firefly", name: "流萤兰", desc: "每1.5秒放出一只萤虫，命中后就近跳转，最多3只各60。", cost: 175, cd: 10, hp: 460, belt: 0,
       damage: 60, interval: 1.5, color: "#def673" },
-    eclipse: { key: "eclipse", name: "蚀月葵", desc: "每2秒打50，另扣当前生命6%，额外伤害上限150。", cost: 175, cd: 10, hp: 520, belt: 0,
+    eclipse: { key: "eclipse", name: "蚀月葵", desc: "每2秒锁定强敌，分3段打50加当前生命6%，额外上限150。", cost: 175, cd: 10, hp: 520, belt: 0,
       damage: 50, interval: 2, color: "#f285af" },
-    starfall: { key: "starfall", name: "星瀑莲", desc: "每1.9秒打同行首敌，另扫射月光行前方所有敌人，各76。", cost: 225, cd: 12, hp: 480, belt: 0,
+    starfall: { key: "starfall", name: "星瀑莲", desc: "每1.9秒标记同行首敌和月光行前敌，0.45秒后落星打76。", cost: 225, cd: 12, hp: 480, belt: 0,
       damage: 76, interval: 1.9, color: "#8e9cff" },
-    clover: { key: "clover", name: "追光草", desc: "每秒打25，累计命中4次掉落25阳光。", cost: 100, cd: 7, hp: 550, belt: 1,
-      damage: 25, interval: 1, color: "#8bc847", sunAmt: 25 },
+    clover: { key: "clover", name: "追光草", desc: "只产阳光。7秒后产两颗，之后每14秒产50。", cost: 100, cd: 7, hp: 550, belt: 0,
+      color: "#8bc847", sunInt: 14, sunAmt: 25 },
     twin: { key: "twin", name: "双月豆", desc: "每秒向前后各打一个目标，各36伤害。", cost: 100, cd: 6, hp: 460, belt: 1,
       damage: 36, interval: 1, color: "#92aff7" },
-    medic: { key: "medic", name: "蜜药菊", desc: "每1.2秒打36，命中时给附近一株植物回复45点。", cost: 125, cd: 9, hp: 520, belt: 1,
+    medic: { key: "medic", name: "蜜药菊", desc: "每1.2秒治疗九宫格内一株植物45点，有敌人时另投花粉打36。", cost: 125, cd: 9, hp: 520, belt: 1,
       damage: 36, interval: 1.2, color: "#ffe587" },
     gust: { key: "gust", name: "风车草", desc: "每2秒打52并击退半格，巨人只退八分之一格。", cost: 125, cd: 9, hp: 500, belt: 1,
       damage: 52, interval: 2, color: "#7ee3cc" },
@@ -146,7 +146,7 @@
       damage: 36, interval: 1.2, color: "#21bcd9" },
     pearl: { key: "pearl", name: "珍珠莲", desc: "水面直种，珍珠弹跳攻击最多三个水路目标，每次 55 点", cost: 150, cd: 8, hp: 450, belt: 0,
       damage: 55, interval: 1.4, color: "#efa2f4" },
-    sunflower:   { key: "sunflower",   name: "向日葵",   desc: "持续生产额外的阳光",               cost: 50,  cd: 7,  hp: 300,  sunInt: 10, sunAmt: 25, belt: 0 },
+    sunflower:   { key: "sunflower",   name: "向日葵",   desc: "只产阳光。首颗等5.5秒，之后每10秒产25。",               cost: 50,  cd: 7,  hp: 300,  sunInt: 10, sunAmt: 25, belt: 0 },
     peashooter:  { key: "peashooter",  name: "豌豆射手", desc: "向本行僵尸发射豌豆",               cost: 100, cd: 7,  hp: 300,  fire: 1.4, dmg: 20, burst: 1, belt: 5 },
     wallnut:     { key: "wallnut",     name: "坚果墙",   desc: "拥有坚硬外壳，阻挡僵尸前进",       cost: 50,  cd: 20, hp: 4000, belt: 4 },
     snowpea:     { key: "snowpea",     name: "寒冰射手", desc: "发射寒冰豌豆，造成伤害并减速",     cost: 175, cd: 8,  hp: 300,  fire: 1.5, dmg: 20, burst: 1, belt: 3 },
@@ -162,19 +162,53 @@
   };
 
   // Skill, placement tip, and plant food effect.
+  const PLANT_ROLES = {
+    sunflower: "纯生产", clover: "纯生产", moonbud: "纯生产",
+    stardust: "连发", repeater: "连发", flurry: "连发",
+    dreambell: "范围控制", frostbell: "范围控制", quake: "范围控制",
+    glowlamp: "补光闪击",
+    duskfern: "持续减速",
+    watchvine: "近战回血",
+    firefly: "跳转", pearl: "跳转",
+    eclipse: "重甲克星", hammer: "重甲克星",
+    starfall: "定点轰击", ember: "定点轰击",
+    wallnut: "防御",
+    lilypad: "承托",
+    medic: "治疗",
+    peashooter: "直射",
+    snowpea: "冰冻", velvet: "冰冻",
+    threepeater: "三路", fan: "三路",
+    cherrybomb: "爆破", mine: "爆破", jalapeno: "爆破",
+    chomper: "吞噬",
+    needle: "速射",
+    briar: "近战", moss: "近战", shellroot: "近战",
+    prism: "穿透", blade: "穿透",
+    siphon: "吸血",
+    gust: "击退",
+    twin: "前后夹击", comet: "前后夹击",
+    drum: "震荡",
+    scout: "狙击", hive: "狙击",
+    ivy: "定身", anchor: "定身",
+    acid: "破防",
+    lance: "连刺",
+    bubble: "破潜",
+    whirl: "聚怪",
+    coral: "猎潜", sparkreed: "猎潜",
+    tide: "双路减速",
+  };
   const GUIDE = {
-    "moonbud": ["每1.4秒打14，一格内翻倍。\n每8秒产25阳光，首次4秒。", "开局在后排种两株，积攒阳光。", "立即产75阳光，6秒三倍攻速。"],
-    "stardust": ["每0.85秒打24，射程3格。", "不消耗阳光，前排补防。", "6秒三倍攻速，贯穿整行前方。"],
-    "dreambell": ["每1.8秒打前两只32和16。\n第三击定身1.2秒，巨人减半。", "在长路延缓敌群，保护前排。", "下次定身，6秒三倍攻速。"],
-    "glowlamp": ["每1.25秒打40。周围九宫格的\n夜生植物持续获得月光加成。", "放在夜生植物中间，\n月光加成不叠加。", "6秒全场补光，自身三倍攻速。"],
-    "duskfern": ["每1.6秒扫过前方4格，\n各打50并减速3秒。", "放在中段，配合雪绒球。", "6秒三倍攻速，覆盖整行前方。"],
+    "moonbud": ["4秒后产25阳光，之后每8秒\n产25。只负责生产。", "后排种两株，前面放星屑草。", "立即产75阳光，不打断生产。"],
+    "stardust": ["每0.95秒连发两枚星镖，各打13。\n第一枚击杀后会重新瞄准。", "免费种在前排，射程只有3格。", "6秒三倍攻速，齐射同行前方。"],
+    "dreambell": ["每1.8秒鸣铃打36，周围一格打18。\n第三击定身1.2秒，巨人减半。", "瞄准同行前敌，铃声能波及邻行。", "下次鸣铃定身，6秒三倍攻速。"],
+    "glowlamp": ["照亮九宫格，每1.65秒闪光\n打44，自身也享受月光加成。", "放在中排，能打身后和两侧。\n多盏灯的加成不叠加。", "6秒全场补光，自身三倍攻速。"],
+    "duskfern": ["前方4格起雾，每0.5秒打16，\n减速3秒。新来敌人也会受伤。", "种在中段，配合雪绒球追击。", "6秒三倍频率，雾区覆盖整行前方。"],
     "watchvine": ["每1.1秒扫击前后各一格，\n每命中一只打44并回血30。", "摆在前排，能回头打越过的敌人。", "回复800生命，6秒三倍攻速。"],
-    "firefly": ["每1.5秒从同行出发，\n就近跨行连击最多3只，各60。", "等敌人聚到一起，跳跃距离1.5格。", "6秒三倍攻速，可连击6只。"],
-    "eclipse": ["每2秒打50，另扣当前生命6%，\n额外伤害上限150。", "优先攻击同行血量最高的敌人。", "6秒三倍攻速，同时锁定两只。"],
-    "starfall": ["每1.9秒打同行首敌，另扫射\n月光行前方所有敌人，各76。", "留意月光行，同一敌人只命中一次。", "6秒三倍攻速，额外扫射自身行。"],
-    "clover": ["每秒打25，累计命中4次\n掉落25阳光。", "守在连续来敌的路上，\n边战斗边补阳光。", "额外产出50阳光，\n6秒内三倍攻速。"],
+    "firefly": ["每1.5秒放出萤虫，命中后跳转。\n最多打3只，每只60。", "同行起飞，相距1.5格内可跨行。", "6秒三倍攻速，可连击6只。"],
+    "eclipse": ["锁定同行血量最高者，每2秒\n分3段打50加当前生命6%。", "额外伤害最多150，优先打巨人。", "6秒三倍攻速，同时锁定两只。"],
+    "starfall": ["每1.9秒标记首敌和月光行前敌。\n0.45秒后落星，附近各受76。", "命中落点同行约半格内的敌人。\n落点重叠只打一次，搭配减速。", "6秒三倍攻速，额外覆盖自身行。"],
+    "clover": ["7秒后产两颗阳光，以后每14秒\n再产两颗，共50。不攻击。", "单格产量高，适合后排空位少时。", "立即产100阳光，不打断生产。"],
     "twin": ["每秒向前后各打一个目标，\n各36伤害。", "种在中段，回头打漏网敌人。", "立即刷新，6秒内三倍攻速。"],
-    "medic": ["每1.2秒打36，命中时给\n附近一株植物回复45点。", "靠近前排，优先救治九宫格\n内血量比例最低的植物。", "九宫格内各治愈200，\n6秒内三倍攻速。"],
+    "medic": ["每1.2秒治疗九宫格内一株45点，\n有敌人时另投花粉打36。", "优先治疗生命比例最低的植物。", "九宫格内各回复200，\n6秒三倍攻速。"],
     "gust": ["每2秒打52并击退半格，\n巨人只退八分之一格。", "配合后排延长射击时间。", "全行击退，巨人少退，\n6秒内三倍攻速。"],
     "flurry": ["每1.8秒连打三发，每发24。\n目标倒下后自动换敌。", "适合连续清理残血敌人。", "立即刷新，6秒内三倍攻速。"],
     "drum": ["每1.2秒打40，第三击改为\n震伤目标周围一格各80。", "放在中间行，让鼓声波及两侧。", "下次必定震击，\n6秒内三倍攻速。"],
@@ -192,7 +226,7 @@
     "whirl": ["每2秒打65，波及两条水路\n一格内目标并向中心聚拢。", "水面直种，配合范围攻击。", "立即刷新，6秒内三倍攻速。"],
     "coral": ["每1.4秒向两条水路各射一箭，\n每箭48，潜水时翻倍。", "水面直种，优先猎潜。", "立即刷新，6秒内三倍攻速。"],
     "anchor": ["每1.4秒横扫同行近敌55，\n每第三击定身1.5秒。", "水面直种，挡住成群的泳客。", "下次必定定身，\n6秒内三倍攻速。"],
-    "sunflower": ["每10秒产出25阳光，不攻击。", "放在最后排，开局先种两株。", "立即产出3颗阳光。"],
+    "sunflower": ["5.5秒后产25阳光，之后每10秒\n产25。只负责生产。", "后排种植，前方搭配射手。", "立即产75阳光，不打断生产。"],
     "peashooter": ["每1.4秒发射一颗豌豆，\n单发20伤害。", "放在后排，守住一条直线。", "6秒内攻击速度提升至3倍。"],
     "wallnut": ["用高生命值挡住敌人，不攻击。", "放在射手前方，注意撑杆跳。", "恢复至150%生命。"],
     "needle": ["每0.4秒射出一针，\n造成16伤害。", "开局放在后排，快速打单体。", "6秒内攻击速度提升至3倍。"],
@@ -611,6 +645,123 @@
   }
 
   // ---------------- 主游戏对象 ----------------
+  const FLYING = new Set([
+    "stardust", "firefly", "eclipse", "starfall", "needle", "twin", "medic", "flurry",
+    "ember", "hammer", "hive", "comet", "fan", "acid", "frostbell", "velvet",
+    "bubble", "coral", "pearl",
+  ]);
+  const aim = z => [z.x, z.y + (z.submerged ? 18 : -12)];
+  const validTarget = (p, z) => !z.dead && !z.jumping && z.x <= SCREEN_W - 8 &&
+    (WATER_PLANTS.includes(p.kind) ? z.water : !z.submerged);
+
+  // Ground marks stay fixed. Homing shots track a live target, and chain
+  // attacks choose their next target at impact, not at launch.
+  class GardenShot {
+    constructor(game, p, target, primary, lit, marks = null) {
+      this.game = game;
+      this.p = p;
+      this.kind = p.kind;
+      this.primary = primary;
+      this.lit = lit;
+      this.marks = marks;
+      this.retargetStar = p.kind === "stardust" && !p.boost;
+      this.start = [p.cx, p.cy - 12];
+      this.seen = new Set();
+      this.limit = p.kind === "firefly" && p.boost ? 6 : 3;
+      this.elapsed = 0;
+      this.lock(target);
+      if (p.kind === "eclipse") {
+        const damage = p.spec.damage + Math.min(150, Math.floor(target.hp * 0.06));
+        this.drain = lit ? Math.floor(damage * 1.5) : damage;
+        this.pulses = 0;
+      }
+    }
+
+    lock(z) {
+      this.target = z;
+      this.end = aim(z);
+      const dist = Math.hypot(this.end[0] - this.start[0], this.end[1] - this.start[1]);
+      const speed = ["needle", "flurry", "coral"].includes(this.kind) ? 1150 : 810;
+      this.duration = Math.max(0.09, Math.min(0.55, dist / speed));
+      if (this.kind === "starfall") this.duration = 0.45;
+      if (this.kind === "eclipse") this.duration = 0.2;
+    }
+
+    next() {
+      const available = this.game._visible(this.p).filter(z => !this.seen.has(z));
+      const same = available.find(z => z.row === this.p.row);
+      if (this.kind === "pearl") return same || available[0];
+      if (this.kind === "firefly" && this.seen.size) {
+        let nearest = null, distance = Infinity;
+        for (const z of available) {
+          const d = Math.hypot((z.x - this.start[0]) / CELL_W, z.row - this.lastRow);
+          if (d < distance) { nearest = z; distance = d; }
+        }
+        return distance <= 1.5 ? nearest : null;
+      }
+      if (this.retargetStar && same && same.x > this.p.cx + 3 * CELL_W) return null;
+      return same;
+    }
+
+    land() {
+      const radius = this.kind === "starfall" ? 60 : CELL_W;
+      const rows = this.kind === "starfall" ? 0 : 1;
+      for (const [x, row] of this.marks) this.game.burst(x, A.laneCenter(row), 9, this.p.spec.color, 115, 5);
+      for (const z of this.game._visible(this.p)) {
+        if (this.marks.some(([x, row]) => Math.abs(z.row - row) <= rows && Math.abs(z.x - x) <= radius)) {
+          this.game._gardenHit(this.p, z, this.primary, this.lit);
+        }
+      }
+    }
+
+    advance(dt) {
+      this.elapsed += dt;
+      if (this.marks) {
+        if (this.elapsed + 1e-9 < this.duration) return true;
+        this.land();
+        return false;
+      }
+      if (!validTarget(this.p, this.target)) {
+        if (!this.retargetStar && !["firefly", "pearl", "flurry"].includes(this.kind)) return false;
+        const replacement = this.next();
+        if (!replacement) return false;
+        const t = Math.min(1, this.elapsed / this.duration);
+        this.start = this.start.map((n, i) => n + t * (this.end[i] - n));
+        this.elapsed = 0;
+        this.lock(replacement);
+      }
+      this.end = aim(this.target);
+      while (this.elapsed + 1e-9 >= this.duration) {
+        this.elapsed -= this.duration;
+        const z = this.target;
+        if (this.kind === "eclipse") {
+          if (this.p.dead || !validTarget(this.p, z)) return false;
+          this.pulses++;
+          const part = Math.floor(this.drain * this.pulses / 3) - Math.floor(this.drain * (this.pulses - 1) / 3);
+          this.game._gardenHit(this.p, z, z, false, part);
+          if (z.dead || this.pulses === 3) return false;
+          continue;
+        }
+        this.game._gardenHit(this.p, z, this.primary, this.lit);
+        if (this.kind !== "firefly" && this.kind !== "pearl") return false;
+        this.seen.add(z);
+        this.start = this.end;
+        this.lastRow = z.row;
+        const next = this.seen.size < this.limit && this.next();
+        if (!next) return false;
+        this.lock(next);
+      }
+      return true;
+    }
+
+    draw(ctx) {
+      const t = Math.max(0, Math.min(1, this.elapsed / this.duration));
+      if (this.marks) {
+        for (const [x, row] of this.marks) A.drawFlight(ctx, this.kind, this.start, [x, A.laneCenter(row) - 4], t);
+      } else A.drawFlight(ctx, this.kind, this.start, this.end, t);
+    }
+  }
+
   class Game {
     constructor(canvas) {
       this.canvas = canvas;
@@ -676,6 +827,7 @@
       this.bolts = [];
       this.zombies = [];
       this.peas = [];
+      this.shots = [];
       this.suns = [];
       this.particles = [];
       this.texts = [];
@@ -709,7 +861,7 @@
     get catalog() { return this.night ? NIGHT_CATALOG : this.pool ? POOL_CATALOG : LAND_PLANT_ORDER; }
     get moonRow() { return this.night ? Math.floor(this.elapsed / MOON_PERIOD) % ROWS : -1; }
     moonlit(p) {
-      if (!this.night || !NIGHT_PLANTS.includes(p.kind)) return false;
+      if (!this.night || !NIGHT_PLANTS.includes(p.kind) || !p.spec.damage) return false;
       return p.row === this.moonRow || this.plants.some(a => a.kind === "glowlamp" && !a.dead &&
         (a.boost > 0 || (Math.abs(a.col - p.col) <= 1 && Math.abs(a.row - p.row) <= 1)));
     }
@@ -833,11 +985,12 @@
 
     _makePlant(spec, col, row) {
       const [cx, cy] = cellCenter(col, row);
+      const cycle = (spec.sunInt || 0) * (spec.key === "sunflower" ? 0.55 : 0.5);
       return {
         kind: spec.key, spec, col, row, cx, cy,
         maxHp: spec.hp, hp: spec.hp, t: rand(0, 3), flash: 0, dead: false, boost: 0, sparkle: 0,
-        timer: spec.interval ? 0 : (spec.sunInt ? spec.sunInt * 0.55 : rand(0.15, 0.55)),
-        harvest: (spec.sunInt || 0) / 2, attacks: 0, focus: null, streak: 0, followups: 0, delay: 0,
+        timer: cycle || (spec.interval ? 0 : rand(0.15, 0.55)),
+        cycle, action: 0, healTimer: 0, attacks: 0, focus: null, streak: 0, followups: 0, delay: 0,
         pending: 0, pendingShots: 0,
         fuse: spec.key === "cherrybomb" ? 1.1 : (spec.key === "jalapeno" ? 0.9 : 0),
         arm: 0, armed: false, chew: 0,
@@ -931,9 +1084,8 @@
 
     _gardenFood(p) {
       p.timer = 0;
-      if (p.kind === "clover") {
-        for (let i = 0; i < 2; i++) this.spawnSunFromPlant(p);
-      } else if (p.kind === "medic") {
+      if (p.kind === "medic") {
+        p.healTimer = 0;
         for (const a of this.plants) {
           if (!a.dead && a.hp < a.maxHp && Math.abs(a.row - p.row) <= 1 && Math.abs(a.col - p.col) <= 1)
             a.hp = Math.min(a.maxHp, a.hp + 200);
@@ -957,23 +1109,22 @@
     }
 
     useFood(col, row) {
+      if (this.food <= 0 || this.state !== "playing") return;
       let p = this.grid[row][col];
       if (!p && this.isWater(row)) p = this.lilyGrid[row][col];
       if (!p || p.dead) { this.audio.play("error", 0.5); return; }
       this.food--;
       p.boost = BOOST_TIME;
-      if (GARDEN.includes(p.kind)) this._gardenFood(p);
-      if (NIGHT_PLANTS.includes(p.kind)) {
+      p.followups = 0;
+      if (p.spec.sunInt) {
+        p.boost = 1.2;
+        this.spawnSunFromPlant(p, p.kind === "clover" ? 4 : 3);
+      } else if (GARDEN.includes(p.kind)) {
+        this._gardenFood(p);
+      } else if (NIGHT_PLANTS.includes(p.kind)) {
         p.timer = 0;
-        if (p.kind === "moonbud") {
-          for (let i = 0; i < 3; i++) this.spawnSunFromPlant(p);
-        }
         if (p.kind === "dreambell") p.attacks = 2;
         if (p.kind === "watchvine") p.hp = Math.min(p.maxHp, p.hp + 800);
-      }
-      if (p.kind === "sunflower") {
-        p.boost = 1.2;
-        for (let i = 0; i < 3; i++) this.spawnSunFromPlant(p);
       } else if (p.kind === "wallnut" || p.kind === "shellroot") {
         p.hp = p.maxHp * 1.5;
       } else if (p.kind === "cherrybomb" || p.kind === "jalapeno") {
@@ -1051,12 +1202,16 @@
       this.addText("+" + s.value, s.x, s.y - 16, "#fff0aa", 22, 0.8, -46);
     }
 
-    spawnSunFromPlant(p) {
-      this.suns.push({
-        x: p.cx + rand(-6, 6), y: p.cy - 10, targetY: p.cy + 28, value: p.spec.sunAmt,
-        kind: "sun", hop: true, vx: rand(-34, 34), vy: -140, state: "fall", t: rand(0, 6),
-        life: SUN_LIFETIME, radius: 22, flyT: 0, origin: [p.cx, p.cy], target: [64, 44],
-      });
+    spawnSunFromPlant(p, count = 1) {
+      const first = Math.max(BOARD_X + 22, Math.min(p.cx - (count - 1) * 21, BOARD_RIGHT - 22 - (count - 1) * 42));
+      for (let i = 0; i < count; i++) {
+        const x = p.cx + rand(-6, 6), vx = count > 1 ? (first + 42*i - x) / 0.86 : rand(-34, 34);
+        this.suns.push({
+          x, y: p.cy - 10, targetY: p.cy + 28, value: p.spec.sunAmt,
+          kind: "sun", hop: true, vx, vy: -140, state: "fall", t: rand(0, 6),
+          life: SUN_LIFETIME, radius: 22, flyT: 0, origin: [p.cx, p.cy], target: [64, 44],
+        });
+      }
     }
 
     spawnZombie(kind) {
@@ -1399,6 +1554,7 @@
         }
       }
 
+      this.shots = this.shots.filter(shot => shot.advance(dt));
       this._updatePlants(dt);
       this._updateZombies(dt);
       this._updatePeas(dt);
@@ -1429,11 +1585,12 @@
     }
 
     _shootFrom(p) {
+      p.action = 0.18;
       const snow = p.kind === "snowpea";
       for (const row of this._plantLanes(p)) {
         const targetY = A.laneCenter(row) - 16;
         const startY = p.kind === "threepeater" ? p.cy - 16 + (row - p.row) * 20 : targetY;
-        this.peas.push({ origin: p.cx, x: p.cx + 30, y: startY, targetY, row, damage: p.spec.dmg, snow, t: 0, dead: false });
+        this.peas.push({ source: p.kind, origin: p.cx, x: p.cx + 30, y: startY, targetY, row, damage: p.spec.dmg, snow, t: 0, dead: false });
         for (let i = 0; i < 3; i++) {
           this.particles.push({
             x: p.cx + 32, y: startY, vx: rand(30, 90), vy: rand(-40, 40), life: 0.18, maxLife: 0.18,
@@ -1453,30 +1610,23 @@
       if (p.kind === "duskfern") return p.boost ? lane : lane.filter(z => z.x <= p.cx + 4 * CELL_W);
       if (p.kind === "watchvine") return lane.filter(z => z.x <= p.cx + CELL_W);
       if (p.kind === "eclipse") return lane.sort((a,b) => b.hp - a.hp).slice(0, p.boost ? 2 : 1);
-      if (p.kind === "firefly" && lane.length) {
-        const chain = [lane[0]];
-        while (chain.length < (p.boost ? 6 : 3)) {
-          const last = chain[chain.length - 1];
-          let nearest = null, distance = Infinity;
-          for (const z of visible) {
-            if (chain.includes(z)) continue;
-            const d = Math.hypot((z.x - last.x) / CELL_W, z.row - last.row);
-            if (d < distance) { nearest = z; distance = d; }
-          }
-          if (!nearest || distance > 1.5) break;
-          chain.push(nearest);
-        }
-        return chain;
+      if (p.kind === "glowlamp") return visible.filter(z => Math.abs(z.row - p.row) <= 1 && Math.abs(z.x - p.cx) <= CELL_W);
+      if (p.kind === "dreambell" && lane.length) {
+        const first = lane[0];
+        return [first, ...visible.filter(z => z !== first && Math.abs(z.row - p.row) <= 1 &&
+          Math.abs(z.x - first.x) <= CELL_W)];
       }
-      return lane.slice(0, p.kind === "dreambell" ? 2 : 1);
+      return lane.slice(0, 1);
+    }
+
+    _visible(p) {
+      const close = ["quake", "glowlamp", "watchvine"].includes(p.kind);
+      const left = p.kind === "twin" ? 0 : p.cx - (close ? CELL_W : CELL_W / 2);
+      return this.zombies.filter(z => z.x >= left && validTarget(p, z)).sort((a, b) => a.x - b.x);
     }
 
     _gardenTargets(p) {
-      const water = WATER_PLANTS.includes(p.kind);
-      const left = p.kind === "twin" ? 0 : p.cx - (["quake", "watchvine"].includes(p.kind) ? CELL_W : CELL_W / 2);
-      const visible = this.zombies.filter(z => !z.dead && !z.jumping &&
-        z.x >= left && z.x <= SCREEN_W - 8 && (water ? z.water : !z.submerged))
-        .sort((a, b) => a.x - b.x);
+      const visible = this._visible(p);
       const lane = visible.filter(z => z.row === p.row);
       if (NIGHT_PLANTS.includes(p.kind)) return this._nightTargets(p, visible, lane);
       if (p.kind === "twin") {
@@ -1498,14 +1648,15 @@
         }
         return [...first.values()];
       }
-      if (p.kind === "pearl") return lane.concat(visible.filter(z => z.row !== p.row)).slice(0, 3);
+      if (p.kind === "pearl") return (lane.length ? lane : visible).slice(0, 1);
       if (["briar", "moss", "anchor"].includes(p.kind)) return lane.filter(z => z.x <= p.cx + CELL_W);
       if (p.kind === "whirl" && visible.length) {
         const center = lane[0] || visible[0];
         return [center, ...visible.filter(z => z !== center && Math.abs(z.x - center.x) <= CELL_W)];
       }
-      if (lane.length && (p.kind === "ember" || (p.kind === "drum" && p.attacks % 3 === 2))) {
-        return visible.filter(z => Math.abs(z.row - p.row) <= 1 && Math.abs(z.x - lane[0].x) <= CELL_W);
+      if (lane.length && p.kind === "drum" && p.attacks % 3 === 2) {
+        return [lane[0], ...visible.filter(z => z !== lane[0] && Math.abs(z.row - p.row) <= 1 &&
+          Math.abs(z.x - lane[0].x) <= CELL_W)];
       }
       if (p.kind === "prism" || p.kind === "blade") return lane;
       return lane.slice(0, p.kind === "frostbell" ? 2 : 1);
@@ -1519,18 +1670,17 @@
       const amount = Math.min(45, ally.maxHp - ally.hp);
       ally.hp += amount;
       this.addText("+" + Math.round(amount), ally.cx, ally.cy - 30, "#7eff8f", 19, 0.6, -45);
+      return true;
     }
 
-    _gardenStrike(p, z, primary) {
-      let damage = p.spec.damage;
+    _gardenHit(p, z, primary, lit, amount = null) {
+      let damage = amount ?? p.spec.damage;
       switch (p.kind) {
-        case "moonbud": if (z.x <= p.cx + CELL_W) damage *= 2; break;
         case "dreambell":
           if (z !== primary) damage /= 2;
           if (p.attacks % 3 === 0) z.rooted = Math.max(z.rooted, z.spec.smash ? 0.6 : 1.2);
           break;
         case "watchvine": p.hp = Math.min(p.maxHp, p.hp + 30); break;
-        case "eclipse": damage += Math.min(150, Math.floor(z.hp * 0.06)); break;
         case "hammer": if (z.armorHp && !z.armorBroken) damage *= 2; break;
         case "siphon": p.hp = Math.min(p.maxHp, p.hp + 20); break;
         case "gust": this._push(z); break;
@@ -1551,22 +1701,29 @@
         case "coral": if (z.submerged) damage *= 2; break;
       }
       const before = z.hp;
-      if (this.moonlit(p)) damage = Math.floor(damage * 1.5);
+      if (lit) damage = Math.floor(damage * 1.5);
       this.damageZombie(z, damage, ["frostbell", "tide", "quake", "duskfern"].includes(p.kind));
       if (p.kind === "acid") z.marked = Math.max(z.marked, 3);
-      return Math.round(before - z.hp);
+      const [x, y] = aim(z);
+      this.burst(x, y, 4, p.spec.color, 86, 4);
+      this.addText("-" + Math.round(before - z.hp), x, y - 22, p.spec.color, 19, 0.55, -45);
     }
 
     _gardenAttack(p, dt) {
+      if (p.spec.sunInt || p.dead) return;
       p.timer -= dt;
+      if (p.kind === "medic") {
+        p.healTimer -= dt;
+        if (p.healTimer <= 0 && this._healNeighbor(p)) p.healTimer = p.spec.interval / (p.boost ? 3 : 1);
+      }
       // Acquire live targets again on each shot and on the return pass.
       const followup = p.followups > 0;
       if (followup) {
         p.delay -= dt;
-        if (p.delay > 0) return;
+        if (p.delay > 1e-9) return;
         p.followups--;
         p.delay = 0.16;
-      } else if (p.timer > 0) return;
+      } else if (p.timer > 1e-9) return;
       const targets = this._gardenTargets(p);
       if (!targets.length) return;
       if (!followup) {
@@ -1574,26 +1731,20 @@
         p.timer = p.spec.interval / (p.boost > 0 ? 3 : 1);
         if (p.kind === "flurry") { p.followups = 2; p.delay = 0.16; }
         if (p.kind === "blade") { p.followups = 1; p.delay = 0.45; }
-        if (p.kind === "clover" && p.attacks % 4 === 0) this.spawnSunFromPlant(p);
-        if (p.kind === "medic") this._healNeighbor(p);
+        if (p.kind === "stardust") { p.followups = 1; p.delay = 0.15; }
       }
-      const color = p.spec.color;
-      let start = [p.cx, p.cy - 12];
-      for (const z of targets) {
-        const end = [z.x, z.y + (z.submerged ? 18 : -12)];
-        let points = [start, end];
-        if (followup && p.kind === "blade") points.reverse();
-        if (["ember", "pearl", "hammer", "comet", "clover", "hive", "medic", "bubble"].includes(p.kind)) {
-          points = Array.from({length: 13}, (_, i) => [
-            start[0] + (end[0] - start[0]) * i / 12,
-            start[1] + (end[1] - start[1]) * i / 12 - i * (12 - i)
-          ]);
-        }
-        this.bolts.push({points, color, kind: p.kind, life: Math.min(0.2, p.spec.interval * 0.7)});
-        if (p.kind === "pearl" || p.kind === "firefly") start = end;
-        const damage = this._gardenStrike(p, z, targets[0]);
-        this.burst(end[0], end[1], 6, color, 86, 4);
-        this.addText("-" + damage, end[0], end[1] - 22, color, 19, 0.55, -45);
+      p.action = 0.18;
+      const lit = this.moonlit(p), first = targets[0];
+      if (p.kind === "starfall" || p.kind === "ember") {
+        const marks = targets.map(z => [z.x, z.row]);
+        this.shots.push(new GardenShot(this, p, first, first, lit, marks));
+      } else if (FLYING.has(p.kind)) {
+        for (const z of targets) this.shots.push(new GardenShot(this, p, z, first, lit));
+      } else {
+        const span = p.kind === "duskfern" ? 0.55 : 0.36;
+        this.bolts.push({kind:p.kind, start:[p.cx,p.cy-12], ends:targets.map(aim), span, life:span,
+          returning:followup, boosted:p.boost > 0});
+        for (const z of targets) this._gardenHit(p, z, first, lit);
       }
       this.audio.play("shoot", 0.4);
     }
@@ -1610,6 +1761,7 @@
         if (!target || z.x < target.x) target = z;
       }
       if (!target) return;
+      p.action = 0.18;
       p.timer = p.spec.interval / (reed && p.boost > 0 ? 3 : 1);
       const color = reed ? "#78faff" : "#ffbcf1";
       const y = target.y + (target.submerged ? 20 : -12);
@@ -1633,6 +1785,7 @@
       if (this.bolts.length) this.bolts = this.bolts.filter(b => b.life > 0);
       for (const p of this.lilies.concat(this.plants)) {
         p.t += dt;
+        p.action = Math.max(0, p.action - dt);
         if (p.flash > 0) p.flash = Math.max(0, p.flash - dt * 4);
         if (p.boost > 0) {
           p.boost = Math.max(0, p.boost - dt);
@@ -1648,17 +1801,14 @@
         if (p.dead) continue;
         if (p.kind === "lilypad") continue;
 
-        if (p.kind === "sunflower") {
+        if (p.spec.sunInt) {
           p.timer -= dt;
-          if (p.timer <= 0) { p.timer = p.spec.sunInt; this.spawnSunFromPlant(p); }
-        } else if (GARDEN.includes(p.kind) || NIGHT_PLANTS.includes(p.kind)) {
-          if (p.kind === "moonbud") {
-            p.harvest -= dt;
-            if (p.harvest <= 0) {
-              this.spawnSunFromPlant(p);
-              p.harvest += p.spec.sunInt;
-            }
+          while (p.timer <= 1e-9) {
+            p.cycle = p.spec.sunInt;
+            p.timer += p.cycle;
+            this.spawnSunFromPlant(p, p.kind === "clover" ? 2 : 1);
           }
+        } else if (GARDEN.includes(p.kind) || NIGHT_PLANTS.includes(p.kind)) {
           this._gardenAttack(p, dt);
         } else if (p.kind === "sparkreed" || p.kind === "shellroot") {
           this._waterAttack(p, dt);
@@ -1669,7 +1819,7 @@
           }
           p.timer -= dt;
           const lanes = this._plantLanes(p);
-          const hasTarget = this.zombies.some((z) => !z.dead && !z.submerged && lanes.includes(z.row) && z.x >= p.cx - CELL_W / 2 && z.x <= SCREEN_W - 8);
+          const hasTarget = this.zombies.some((z) => !z.dead && !z.jumping && !z.submerged && lanes.includes(z.row) && z.x >= p.cx - CELL_W / 2 && z.x <= SCREEN_W - 8);
           if (p.timer <= 0 && hasTarget) {
             this._shootFrom(p);
             const rate = p.boost > 0 ? 3.0 : 1.0;
@@ -1710,6 +1860,7 @@
             }
           }
           if (target) {
+            p.action = 0.18;
             this.audio.play("chomp", 0.8);
             if (target.spec.smash) {
               this.damageZombie(target, CHOMP_VS_GIANT);
@@ -1970,7 +2121,13 @@
         ctx.beginPath(); ctx.ellipse(p.cx, p.cy + 43, 36, 11, 0, 0, Math.PI * 2); ctx.stroke();
       }
       const aux = p.kind === "mine" ? (p.armed ? 1 : p.arm) : (p.kind === "chomper" && p.chew > 0 ? 1 : 0);
-      A.drawPlant(ctx, p.kind, p.cx, p.cy, p.t, p.hp / p.maxHp, p.flash, true, aux);
+      const lift = 5 * Math.sin(Math.PI * p.action / 0.18);
+      A.drawPlant(ctx, p.kind, p.cx, p.cy - lift, p.t, p.hp / p.maxHp, p.flash, true, aux);
+      if (p.spec.sunInt) {
+        A.fillRR(ctx,p.cx-21,p.cy+39,42,6,3,"#3c2719");
+        const width = 40 * (1 - p.timer / p.cycle);
+        if (width > 0) A.fillRR(ctx,p.cx-20,p.cy+40,width,4,Math.min(2,width/2),"#ffd65c");
+      }
       if (p.hp < p.maxHp) {
         const ratio = p.hp / p.maxHp;
         A.fillRR(ctx, p.cx - 20, p.cy + 47, 40, 4, 2, "rgb(52,40,26)");
@@ -2034,37 +2191,16 @@
       }
 
       for (const bolt of this.bolts) {
-        if (!bolt.color) A.drawPolyline(ctx, bolt.points, "#0874ba", 8);
-        if (bolt.kind !== "briar") {
-          A.drawPolyline(ctx, bolt.points, bolt.color || "#8cffff", 5);
+        if (bolt.kind) {
+          A.drawCast(ctx, bolt.kind, bolt.start, bolt.ends, 1 - bolt.life / bolt.span, bolt.returning, bolt.boosted);
+        } else {
+          A.drawPolyline(ctx, bolt.points, "#0874ba", 8);
+          A.drawPolyline(ctx, bolt.points, "#8cffff", 5);
           A.drawPolyline(ctx, bolt.points, "white", 2);
         }
-        if (bolt.kind === "blade") {
-          const [[x0, y0], [x1, y1]] = bolt.points;
-          const progress = 1 - bolt.life / 0.2;
-          const x = x0 + (x1 - x0) * progress, y = y0 + (y1 - y0) * progress;
-          const dx = 13 * Math.cos(12 * progress), dy = 13 * Math.sin(12 * progress);
-          A.drawPolyline(ctx, [[x + dx,y + dy],[x,y],[x - dy,y + dx]], bolt.color, 6);
-          ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2);
-          ctx.fillStyle = "white"; ctx.fill();
-        } else if (["briar", "ember", "tide", "hammer", "drum", "quake", "whirl", "anchor", "gust", "moss"].includes(bolt.kind)) {
-          const end = bolt.points[bolt.points.length - 1];
-          ctx.beginPath();
-          ctx.arc(end[0], end[1], 40 - 140 * bolt.life, 0, Math.PI * 2);
-          ctx.strokeStyle = bolt.color;
-          ctx.lineWidth = 3;
-          ctx.stroke();
-        } else if (["pearl", "bubble", "comet", "clover", "hive", "medic"].includes(bolt.kind)) {
-          ctx.beginPath();
-          ctx.arc(...bolt.points[6], 7, 0, Math.PI * 2);
-          ctx.fillStyle = "white";
-          ctx.fill();
-          ctx.strokeStyle = bolt.color;
-          ctx.lineWidth = 3;
-          ctx.stroke();
-        }
       }
-      // 火爆辣椒全行烈焰
+      for (const shot of this.shots) shot.draw(ctx);
+
       for (const f of this.fires) {
         const baseY = A.laneCenter(f.row) + 38;
         let x = Math.max(BOARD_X - 10, f.left), i = 0;
@@ -2084,7 +2220,7 @@
         }
       }
 
-      for (const pea of this.peas) A.drawPea(ctx, pea.x, pea.y, pea.t, pea.snow);
+      for (const pea of this.peas) A.drawPea(ctx, pea.x, pea.y, pea.t, pea.snow, pea.source);
       for (const s of this.suns) {
         if (s.state === "gone") continue;
         if (s.state === "idle" && s.life < 2 && Math.floor(s.life * 6) % 2 === 0) continue;
@@ -2119,6 +2255,29 @@
       }
     }
 
+    coverage(key, col, row) {
+      if (PLANTS[key].sunInt || key === "wallnut" || key === "lilypad") return [];
+      let rows = [row], first = col, last = COLS - 1;
+      if (["glowlamp", "quake", "cherrybomb", "mine"].includes(key)) {
+        rows = [row - 1, row, row + 1]; first--; last = col + 1;
+      } else if (["twin", "jalapeno"].includes(key)) {
+        first = 0;
+      } else if (key === "watchvine") {
+        first--; last = col + 1;
+      } else if (["briar", "moss", "anchor", "shellroot", "chomper"].includes(key)) {
+        last = col + 1;
+      } else if (["stardust", "duskfern"].includes(key)) {
+        last = col + (key === "stardust" ? 3 : 4);
+      } else if (["fan", "threepeater", "scout", "hive"].includes(key)) {
+        rows = [row - 1, row, row + 1];
+      } else if (["coral", "tide", "whirl", "pearl"].includes(key)) {
+        rows = WATER_ROWS;
+      } else if (key === "starfall" && row !== this.moonRow) {
+        rows = [row, this.moonRow];
+      }
+      return rows.filter(r => r >= 0 && r < ROWS).map(r => [r, Math.max(0, first), Math.min(COLS - 1, last)]);
+    }
+
     _drawPlacement(ctx) {
       if (this.state !== "playing" || !this.selected || !inBoard(this.mouse.x, this.mouse.y)) return;
       const col = colAt(this.mouse.x), row = rowAt(this.mouse.y);
@@ -2134,9 +2293,10 @@
       }
       const valid = this.canPlace(col, row);
       if (valid) {
-        ctx.fillStyle = "rgba(220,255,180,0.08)";
-        ctx.fillRect(BOARD_X, y, BOARD_W, CELL_H);
-        ctx.fillRect(x, BOARD_Y, CELL_W, BOARD_H);
+        for (const [r, first, last] of this.coverage(this.selected, col, row)) {
+          A.fillRR(ctx, BOARD_X + first*CELL_W + 3, BOARD_Y + r*CELL_H + 3,
+            (last-first+1)*CELL_W - 6, CELL_H - 6, 8, "rgba(169,255,202,0.15)", "#a1fcc4", 2);
+        }
       }
       ctx.fillStyle = valid ? "rgba(240,255,210,0.2)" : "rgba(230,84,72,0.22)";
       ctx.fillRect(x, y, CELL_W, CELL_H);
@@ -2317,7 +2477,7 @@
       if (this.state === "playing" && this.selected && (this.mouse.y >= HUD_H || this.dragging)) {
         if (this.selected === "shovel") A.drawShovelIcon(ctx, this.mouse.x + 10, this.mouse.y - 10, 1.05);
         else if (this.selected === "food") A.drawFoodIcon(ctx, this.mouse.x, this.mouse.y, 17, this.time);
-        else if (PLANTS[this.selected]) {
+        else if (PLANTS[this.selected] && !inBoard(this.mouse.x, this.mouse.y)) {
           ctx.save(); ctx.globalAlpha = 0.82;
           A.drawPlant(ctx, this.selected, this.mouse.x, this.mouse.y - 6, 0, 1, 0, false, 1);
           ctx.restore();
@@ -2330,6 +2490,7 @@
       A.fillRR(ctx,834,174,326,415,14,"#162827","#5e9178",2);
       ctx.drawImage(A.getPlantIcon(key),842,180,82,82);
       drawText(ctx,spec.name,931,205,25,"#ffda62","left",true);
+      drawText(ctx,PLANT_ROLES[key],1137,205,16,"#a8e0d4","right",true);
       drawText(ctx,spec.cost + " 阳光   " + spec.cd + "秒冷却",931,238,17,"#e7e8c3","left");
       const terrain = NIGHT_PLANTS.includes(key) ? "黑夜专属" :
         WATER_PLANTS.includes(key) ? "水面直种" : this.night ? "草地" : "草地或睡莲";

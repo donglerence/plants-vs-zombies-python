@@ -433,7 +433,7 @@ def _draw_cursor_follower(surf, game):
         assets.draw_shovel_icon(surf, mx + 10, my - 10, 1.05)
     elif game.selected == "food":
         assets.draw_food_icon(surf, mx, my, 17, game.time)
-    elif game.selected in C.PLANTS:
+    elif game.selected in C.PLANTS and not C.in_board(mx, my):
         img = assets.plant_sprite(game.selected, 0.82, shadow=False).copy()
         img.set_alpha(210)
         surf.blit(img, img.get_rect(center=(mx, my - 6)))
@@ -882,6 +882,7 @@ def _draw_guide(surf, game, zh):
     stats = f"{terrain}    ·    {spec.hp} " + ("生命" if zh else "HP")
     assets.draw_text(surf, stats, (997, 267), 17, (177, 213, 228))
     if zh:
+        assets.draw_text(surf, C.PLANT_ROLES[key], (1137, 205), 16, (168, 224, 212), anchor="midright", bold=True)
         lines = C.GUIDE[key]
     else:
         lines = (spec.desc_en, terrain, C.FOOD_EN.get(key, "Triple fire rate for 6 seconds."))

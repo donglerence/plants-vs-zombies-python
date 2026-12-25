@@ -312,7 +312,12 @@
     shadedOval(ctx, cx, cy, r * 0.88, r * 0.88, [255, 222, 58], [236, 162, 20], [255, 248, 168], [188, 108, 14], 0, 0, true, 1.5);
   }
 
-  function drawPea(ctx, x, y, t = 0, snow = false) {
+  function drawPea(ctx, x, y, t = 0, snow = false, source = "") {
+    if (source === "repeater") {
+      for (const dy of [-4, 4]) drawLine(ctx, x - 29, y + dy, x - 5, y + dy, "#ffef74", 2);
+    } else if (source === "threepeater") {
+      for (const sign of [-1, 1]) drawPoly(ctx, [[x - 4, y], [x - 22, y + sign * 11], [x - 15, y]], "#a0f7d5");
+    }
     if (snow) {
       for (let i = 0; i < 3; i++) {
         const ox = x - 11 - i * 4.5;
@@ -880,6 +885,210 @@
     anchor: [151, 162, 234],
     "needle": [101, 205, 100], "briar": [223, 102, 125], "frostbell": [102, 218, 250], "ember": [255, 128, 54], "prism": [176, 136, 253], "siphon": [237, 66, 113], "fan": [36, 200, 149], "hammer": [242, 182, 55], "tide": [33, 188, 217], "pearl": [239, 162, 244]};
 
+  const beam = drawLine;
+  function ring(ctx, x, y, w, h, tint, width) {
+    ctx.beginPath();
+    ctx.ellipse(x,y,w,h,0,0,Math.PI*2);
+    ctx.strokeStyle = tint;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+  function orb(ctx, x, y, r, tint) {
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.strokeStyle = "#1f2b41"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = tint; ctx.fill();
+    if (r >= 5) {
+      ctx.beginPath(); ctx.arc(x-r*0.28,y-r*0.32,r*0.27,0,Math.PI*2);
+      ctx.fillStyle = "white"; ctx.fill();
+    }
+  }
+  function spark(ctx, x, y, r, angle, tint) {
+    const points = [];
+    for (let i=0; i<10; i++) {
+      const size = i%2 === 0 ? r : r*0.45, a = angle + Math.PI*i/5;
+      points.push([x+size*Math.cos(a), y+size*Math.sin(a)]);
+    }
+    drawPoly(ctx, points, tint, "#262a4d", 1);
+  }
+
+  function drawFlight(ctx, kind, start, end, t) {
+    const color = rgb(gardenColors[kind]), gold = "#ffd15d", ink = "#281f47", white = "white";
+    let a, angle, dx, dy, x, y;
+    x = start[0] + (end[0]-start[0])*t;
+    y = start[1] + (end[1]-start[1])*t;
+    angle = Math.atan2(end[1]-start[1], end[0]-start[0]);
+    if (kind === "starfall") {
+      // Fixed impact warning, then a falling star.
+      ring(ctx, end[0], end[1]+24, 60, 13, color, 2);
+      ring(ctx, end[0], end[1]+24, 58*(1-t)+2, 8, white, 1);
+      x = end[0]+34*(1-t*t);
+      y = end[1]-132*(1-t*t);
+      beam(ctx, x+7, y-35, x, y, color, 8);
+      spark(ctx, x, y, 13, 4*t, gold);
+      return;
+    }
+    if (kind === "eclipse") {
+      // A dark core and three pulses travelling back from the victim.
+      ring(ctx, end[0], end[1], 30-12*t, 34-14*t, color, 3);
+      beam(ctx, start[0], start[1], end[0], end[1], ink, 6);
+      beam(ctx, start[0], start[1], end[0], end[1], color, 2);
+      orb(ctx, start[0]+end[0]-x, start[1]+end[1]-y, 7, color);
+      return;
+    }
+    if (["pearl", "ember", "hammer", "comet", "medic", "acid"].includes(kind)) {
+      y -= 4*t*(1-t)*Math.min(90, 24+Math.abs(end[0]-start[0])*0.13);
+    }
+    if (["firefly", "hive", "stardust", "twin"].includes(kind)) {
+      y -= 17*Math.sin(Math.PI*t);
+    }
+    if (kind === "firefly" || kind === "hive") {
+      for (const s of [-1, 1]) {
+        orb(ctx, x-3, y+s*(6+3*Math.sin(t*25)), 5, white);
+      }
+      orb(ctx, x, y, 8, color);
+      orb(ctx, x+3, y-1, 3, ink);
+      beam(ctx, x-8, y, x-16, y+4, gold, 3);
+    } else if (["stardust", "frostbell", "velvet"].includes(kind)) {
+      spark(ctx, x, y, 11, t*10, color);
+      spark(ctx, x, y, 6, t*10+0.5, white);
+    } else if (["needle", "coral", "fan"].includes(kind)) {
+      dx = Math.cos(angle);
+      dy = Math.sin(angle);
+      beam(ctx, x-22*dx, y-22*dy, x, y, ink, 7);
+      beam(ctx, x-21*dx, y-21*dy, x, y, color, 4);
+      for (const s of [-1, 1]) {
+        beam(ctx, x-8*dx-s*6*dy, y-8*dy+s*6*dx, x, y, white, 3);
+      }
+    } else if (kind === "hammer") {
+      a = t*8;
+      beam(ctx, x, y, x+18*Math.sin(a), y+18*Math.cos(a), ink, 6);
+      beam(ctx, x+11*Math.cos(a), y-11*Math.sin(a), x-11*Math.cos(a), y+11*Math.sin(a), gold, 13);
+      orb(ctx, x, y, 5, color);
+    } else if (kind === "bubble" || kind === "pearl") {
+      ring(ctx, x, y, 13, 13, color, 3);
+      orb(ctx, x-5, y-5, 3, white);
+      if (kind === "pearl") {
+        orb(ctx, x, y, 9, "#f9ddff");
+      } else {
+        ring(ctx, x-14, y+9, 5, 5, color, 2);
+      }
+    } else if (kind === "ember" || kind === "comet") {
+      for (const i of [3, 2, 1]) {
+        orb(ctx, x-i*8, y-i*3, 10-i*2, color);
+      }
+      orb(ctx, x, y, 11, gold);
+    } else if (kind === "twin") {
+      orb(ctx, x, y, 11, color);
+      orb(ctx, x+4, y-3, 8, ink);
+    } else {
+      orb(ctx, x, y, 8, color);
+      if (kind === "medic") {
+        beam(ctx, x-5, y, x+5, y, ink, 3);
+        beam(ctx, x, y-5, x, y+5, ink, 3);
+      } else if (kind === "acid") {
+        orb(ctx, x-7, y-10, 4, color);
+      } else {
+        spark(ctx, x-7, y-6, 5, t*8, gold);
+      }
+    }
+  }
+
+  function drawCast(ctx, kind, start, ends, t, returning, boosted) {
+    const color = rgb(gardenColors[kind]), gold = "#ffd15d", ink = "#281f47", white = "white";
+    let a, bend, mid, progress, r, reach, tx, ty, u, v, x, y;
+    x = start[0];
+    y = start[1];
+    tx = ends[0][0];
+    ty = ends[0][1];
+    if (kind === "duskfern") {
+      reach = boosted ? SCREEN_W-x-12 : Math.min(SCREEN_W-x-12, CELL_W*4);
+      for (let i = 0; i < 13; i++) {
+        u = x-32+(reach+6)*(i+t)/13;
+        v = y+29+9*Math.sin(3*i+6*t);
+        ring(ctx, u, v, 17+12*t, 7+t*5, color, 2);
+        orb(ctx, u+6, v-15-13*t, 2, white);
+      }
+      return;
+    }
+    if (["glowlamp", "quake", "dreambell", "drum"].includes(kind)) {
+      if (kind === "glowlamp" || kind === "quake") {
+        tx = x;
+        ty = y;
+      }
+      r = 14+109*t;
+      ring(ctx, tx, ty+8, r, r*0.84, color, 4);
+      ring(ctx, tx, ty+8, r*0.72, r*0.6, white, 2);
+      if (kind === "dreambell") {
+        for (let i = 0; i < 3; i++) {
+          spark(ctx, tx+23*i-20, ty-17-28*t, 7, t+i, color);
+        }
+      } else if (kind === "glowlamp") {
+        for (let i = 0; i < 8; i++) {
+          a = i*Math.PI/4;
+          beam(ctx, x+r*Math.cos(a), y+r*Math.sin(a), x+0.48*r*Math.cos(a), y+0.48*r*Math.sin(a), gold, 3);
+        }
+      }
+      return;
+    }
+    if (kind === "prism") {
+      for (const s of [-1, 0, 1]) {
+        beam(ctx, x, y, SCREEN_W-6, y+s*9, color, 4);
+      }
+      beam(ctx, x, y, SCREEN_W-6, y, white, 2);
+      return;
+    }
+    if (kind === "blade") {
+      progress = returning ? 1-t : t;
+      tx = x+(ends[ends.length-1][0]-x)*progress;
+      spark(ctx, tx, y, 17, 13*t, color);
+      ring(ctx, tx, y, 20, 10, white, 2);
+      return;
+    }
+    for (const end of ends) {
+      tx = end[0];
+      ty = end[1];
+      if (kind === "watchvine" || kind === "anchor") {
+        bend = y-36*Math.sin(t*Math.PI);
+        mid = (x+tx)/2;
+        beam(ctx, x, y, mid, bend, ink, 11);
+        beam(ctx, mid, bend, tx, ty, ink, 11);
+        beam(ctx, x, y, mid, bend, color, 7);
+        beam(ctx, mid, bend, tx, ty, color, 7);
+        spark(ctx, tx, ty, 15, t*6, gold);
+      } else if (kind === "briar" || kind === "ivy" || kind === "moss") {
+        for (const i of [-1, 0, 1]) {
+          beam(ctx, tx+i*9, ty+42, tx+i*14, ty+12+17*t, color, 6);
+        }
+        ring(ctx, tx, ty+40, 30*t+9, 8, color, 2);
+      } else if (kind === "whirl" || kind === "tide") {
+        for (let i = 0; i < 3; i++) {
+          ring(ctx, tx+7*Math.sin(5*t+i), ty+12+i*9, 35-7*i, 9, color, 3);
+        }
+        for (const s of [-1, 1]) {
+          orb(ctx, tx+s*27*Math.sin(7*t), ty-12*t, 5, white);
+        }
+      } else if (kind === "gust") {
+        for (const i of [-1, 0, 1]) {
+          ring(ctx, tx-20+45*t, ty+i*11, 25-Math.abs(i)*9, 6, color, 2);
+        }
+      } else if (kind === "scout") {
+        ring(ctx, tx, ty, 22, 22, color, 3);
+        beam(ctx, tx-29, ty, tx+29, ty, white, 2);
+        beam(ctx, tx, ty-29, tx, ty+29, white, 2);
+      } else if (kind === "siphon") {
+        for (let i = 0; i < 3; i++) {
+          u = (t+i/3)%1;
+          orb(ctx, tx+(x-tx)*u, ty+(y-ty)*u-17*Math.sin(u*Math.PI), 6, color);
+        }
+      } else if (kind === "lance") {
+        beam(ctx, x, y, tx, ty, color, 6);
+        beam(ctx, x, y-2, tx, ty-2, white, 2);
+        spark(ctx, tx, ty, 13, t, gold);
+      }
+    }
+  }
+
   function drawGarden(ctx, kind, x, y, t, flash) {
     const color = gardenColors[kind], ink = [38,44,64], leaf = [76,179,70], gold = [255,207,79];
     y += 2 * Math.sin(3*t);
@@ -893,75 +1102,158 @@
       drawPoly(ctx,pts,rgb(base),rgb(ink),1.8);
       drawPoly(ctx,[pts[0],[x+dx,y+dy],pts[3]],"white");
     }
+    const white = [255,255,255];
+    const line = (ax, ay, bx, by, tint, width) => drawLine(ctx,x+ax,y+ay,x+bx,y+by,rgb(tint),width);
+    function dot(dx, dy, r, tint) {
+      ctx.beginPath(); ctx.arc(x+dx,y+dy,r,0,Math.PI*2); ctx.fillStyle=rgb(tint); ctx.fill();
+    }
+    function face(dx, dy, gap, mood) {
+      let u;
+      for (const s of [-1, 1]) {
+        u = dx + gap*s;
+        if (mood === "sleep") {
+          line(u-3, dy, u, dy+2, ink, 2);
+          line(u, dy+2, u+3, dy, ink, 2);
+        } else {
+          dot(u, dy, 3.8, ink);
+          dot(u+1, dy-1, 1.5, white);
+          if (mood === "sharp") {
+            line(u-s*3, dy-3, u+s*4, dy-6, ink, 2);
+          }
+        }
+      }
+      if (mood === "happy" || mood === "sleep") {
+        line(dx-3, dy+5, dx, dy+7, ink, 1.6);
+        line(dx, dy+7, dx+3, dy+5, ink, 1.6);
+      }
+    }
+    let a, moon, swing;
+    if (kind === "moonbud") {
+      // A cradled crescent and dangling nectar drop.
+      for (const s of [-1, 1]) {
+        oval(s*19, 26, 23, 10, [63, 160, 147], -s*0.27);
+        oval(s*18, 6, 13, 28, [126, 115, 225], s*0.79);
+      }
+      oval(0, 9, 22, 17, [192, 165, 252]);
+      face(0, 9, 7, "sleep");
+      moon = -24 + Math.sin(3*t)*3;
+      oval(0, moon, 20, 20, gold);
+      oval(7, moon-5, 15, 15, [64, 61, 142]);
+      shard(10, moon-5, 5, 9, color);
+      shard(-26, -17, 4, 7, white);
+      return;
+    } else if (kind === "stardust") {
+      for (const s of [-1, 1]) {
+        oval(s*15, 23, 20, 8, [23, 156, 133], -s*0.45);
+        oval(24*s, 13, 7, 14, [36, 112, 128], s*0.57);
+      }
+      oval(0, 8, 17, 15, [48, 172, 159]);
+      for (let i = 0; i < 5; i++) {
+        a = i*(2*Math.PI)/5 + 0.4*Math.sin(3*t);
+        oval(22*Math.sin(a), -11-22*Math.cos(a), 8, 18, color, a);
+        shard(30*Math.sin(a), -11-30*Math.cos(a), 5, 9, gold);
+      }
+      oval(0, -11, 14, 14, [50, 75, 126]);
+      shard(0, -11, 8, 11, gold);
+      face(0, 12, 6, "sharp");
+      return;
+    } else if (kind === "dreambell") {
+      // Twin pendulums swinging in opposite directions.
+      oval(-3, 1, 6, 35, [89, 173, 173], -0.2);
+      for (const s of [-1, 1]) {
+        oval(16*s, 24, 21, 10, [64, 162, 150], -s*0.5);
+        oval(12*s, -28, 19, 6, [83, 197, 172], s*0.45);
+        swing = s*(23+5*Math.sin(3*t));
+        oval(swing, -11, 15, 19, [146, 101, 217], s*0.15);
+        oval(swing, 2, 20, 7, color);
+        oval(swing, 9, 5, 6, gold);
+        face(swing, -10, 5, "sleep");
+      }
+      shard(0, -35, 7, 11, white);
+      return;
+    } else if (kind === "glowlamp") {
+      oval(0, 28, 27, 8, [68, 76, 121]);
+      oval(0, 16, 9, 14, gold);
+      oval(0, -5, 30, 28, [203, 69, 66]);
+      for (const s of [-1, 1]) {
+        oval(23*s, -5, 6, 20, [245, 132, 54]);
+        shard(37*s, -6, 4, 7+3*Math.sin(4*t), gold);
+      }
+      oval(0, -5, 18+2*Math.sin(4*t), 26, [255, 228, 120]);
+      face(0, -5, 8, "happy");
+      oval(0, -36, 7, 10, gold);
+      oval(0, -29, 25, 7, [67, 72, 114]);
+      oval(0, 20, 21, 6, [67, 72, 114]);
+      return;
+    } else if (kind === "duskfern") {
+      // Low, swept-back fronds and a forward-facing vapor spout.
+      for (let i = 0; i < 6; i++) {
+        oval(-29+i*8, 15-6*i, 8, 20, [51, 129+15*i, 186+10*i], -0.85+0.17*i);
+        shard(-39+i*9, 4-i*7, 5, 9, color);
+      }
+      oval(-3, 15, 31, 17, [74, 173, 186]);
+      oval(19, 5, 16, 9, color, -0.37);
+      oval(32, 0, 7, 12, [98, 154, 214], -0.3);
+      oval(34, 0, 4, 7, ink, -0.3);
+      face(-7, 14, 8, "sleep");
+      for (let i = 0; i < 3; i++) {
+        oval(34+3*i, -10-9*i+3*Math.sin(3*t+i), 3+i, 3+i, [195, 239, 252]);
+      }
+      return;
+    } else if (kind === "watchvine") {
+      oval(0, 19, 34, 16, [27, 98, 103]);
+      for (const s of [-1, 1]) {
+        oval(29*s, 2, 10, 28, [27, 132, 111], s*0.18);
+        oval(34*s, -20, 11, 13, color);
+        shard(36*s, -31+3*Math.sin(3*t+s), 7, 14, gold);
+        shard(18*s, -12, 6, 13, white);
+      }
+      oval(0, 4, 23, 23, [35, 72, 103]);
+      oval(0, 6, 20, 12, color);
+      face(0, 5, 9, "sharp");
+      return;
+    } else if (kind === "firefly") {
+      for (const s of [-1, 1]) {
+        oval(s*14, 25, 20, 8, [36, 155, 122], -s*0.36);
+        oval(s*18, 0, 10, 25, [119, 223, 205], s*(0.7+0.25*Math.sin(6*t)));
+        oval(s*13, -17, 5, 13, [54, 124, 111], s*0.6);
+      }
+      oval(0, 7, 15, 24, [101, 143, 54]);
+      oval(0, 18, 14, 12, color);
+      oval(0, -8, 16, 14, [159, 216, 98]);
+      face(0, -8, 7, "happy");
+      for (let i = 0; i < 3; i++) {
+        a = i*(2*Math.PI)/3+t;
+        oval(32*Math.cos(a), -28+10*Math.sin(a), 5, 5, color);
+      }
+      return;
+    } else if (kind === "eclipse") {
+      oval(0, 25, 23, 9, [105, 53, 123]);
+      for (let i = 0; i < 10; i++) {
+        a = i*(2*Math.PI)/10 + t;
+        oval(30*Math.sin(a), -7-30*Math.cos(a), 6, 13, [201, 60, 99], a+0.6);
+      }
+      oval(0, -7, 31, 31, [244, 116, 84]);
+      oval(3, -10, 28, 28, [45, 27, 87]);
+      oval(4, -8, 20, 10+2*Math.sin(4*t), color);
+      oval(4, -8, 6, 12, ink);
+      shard(5, -10, 3, 6, white);
+      return;
+    } else if (kind === "starfall") {
+      for (let i = -2; i < 3; i++) {
+        oval(i*14, 9+2*i*i, 10, 23, [97, 76, 187], i*0.67);
+        shard(i*17, -24+4*i*i+4*Math.sin(t*3+i), 5, 10, [138, 208, 254]);
+      }
+      oval(0, 15, 25, 14, color);
+      face(0, 16, 8, "happy");
+      shard(0, -24+4*Math.sin(3*t), 13, 23, [202, 239, 255]);
+      shard(0, -24+4*Math.sin(3*t), 20, 7, gold);
+      return;
+    }
+
     oval(0,15,6,21,leaf);
     for (const s of [-1,1]) oval(s*15,26,21,9,leaf,-s*0.45);
     switch (kind) {
-      case "moonbud":
-        for (const s of [-1, 1]) {
-          oval(s*21,-8,12,27,[105,115,212],s*0.75);
-          oval(s*13,-17,10,23,[191,184,255],s*0.45);
-        }
-        oval(0,-30,13,13,color);
-        oval(5,-34,10,10,[84,72,162]);
-        break;
-      case "stardust":
-        for (let i=0; i<5; i++) {
-          const a = i*2*Math.PI/5;
-          oval(26*Math.sin(a),-6-26*Math.cos(a),8,17,[37,156,162],a);
-          shard(33*Math.sin(a),-6-33*Math.cos(a),6,9,gold);
-        }
-        break;
-      case "dreambell":
-        oval(0,-26,25,10,[142,104,211]);
-        for (const s of [-1, 1]) {
-          oval(s*25,-17,12,15,[151,110,227],s*0.5);
-          oval(s*29,-8,13,6,color,s*0.4);
-          oval(s*31,-3,4,5,gold);
-        }
-        shard(0,-36,7,10,[255,255,255]);
-        break;
-      case "glowlamp":
-        oval(0,-6,29,28,[203,72,57]);
-        oval(0,-35,7,10,gold);
-        oval(0,-26,22,7,[74,67,119]);
-        oval(0,16,18,6,[74,67,119]);
-        for (const s of [-1,1]) oval(25*s,-5,5,16,gold);
-        break;
-      case "duskfern":
-        for (const s of [-1,1]) for (let i=0;i<4;i++) {
-          oval(s*(28-i*5),10-i*12,6,16,[74,136+23*i,212],s*0.95);
-        }
-        shard(0,-28,7,17,[255,255,255]);
-        break;
-      case "watchvine":
-        oval(0,-7,29,25,[38,93,118]);
-        for (const s of [-1,1]) {
-          oval(28*s,7,11,18,[42,147,127],s*0.35);
-          shard(34*s,-9,6,13,color);
-          shard(13*s,-26,10,17,gold);
-        }
-        break;
-      case "firefly":
-        for (const s of [-1,1]) {
-          oval(23*s,3,13,23,[80,189,165],s*0.9);
-          oval(18*s,-19,8,20,[166,227,126],s*0.57);
-        }
-        for (let i=0;i<3;i++) oval((i-1)*28,-30+5*Math.sin(t*3+i),5,5,color);
-        break;
-      case "eclipse":
-        for (let i=0;i<12;i++) {
-          const a = i*Math.PI/6+t*0.2;
-          shard(31*Math.sin(a),-5+30*Math.cos(a),7,11,[233,112,86]);
-        }
-        oval(0,-5,30,29,[66,41,101]);
-        oval(0,-24,10,9,gold);
-        break;
-      case "starfall":
-        for (let i=-2;i<=2;i++) {
-          oval(i*14,-12+5*i*i,11,25,[116,89,209],i*0.68);
-          shard(i*17,-37+6*i*i+3*Math.sin(t*2+i),6,11,[181,241,255]);
-        }
-        break;
       case "needle":
         for (let i=0;i<3;i++) oval(0,-27+i*13,12+i*9,15,[39,138+i*14,82]);
         shard(0,-41,5,11,gold);
@@ -1162,12 +1454,76 @@
         oval(0,-35,9,9,[244,238,255]);
         break;
     }
-    oval(0,-3,kind === "briar" || kind === "hammer" ? 25 : 21,20);
-    for (const s of [-1,1]) {
-      ctx.beginPath(); ctx.arc(x+3+8*s,y-5,4,0,Math.PI*2); ctx.fillStyle=rgb(ink); ctx.fill();
-      ctx.beginPath(); ctx.arc(x+4+8*s,y-6,1.6,0,Math.PI*2); ctx.fillStyle="white"; ctx.fill();
+    if (kind === "twin") {
+      for (const s of [-1, 1]) {
+        oval(15*s, 0, 16, 18, color);
+        dot(16*s, -4, 4, ink);
+        dot(16*s+1, -5, 1.6, white);
+        oval(32*s, 3, 7, 9, [95, 83, 171]);
+        oval(35*s, 3, 4, 6, ink);
+      }
+    } else if (kind === "clover") {
+      for (let i = 0; i < 4; i++) {
+        a = i*Math.PI/2 + 0.26*Math.sin(2*t);
+        oval(20*Math.sin(a), -10-20*Math.cos(a), 16, 17, [114, 211, 84], a);
+      }
+      oval(0, -10, 15, 15, gold);
+      face(0, -11, 6, "happy");
+      shard(25, -31+3*Math.sin(4*t), 6, 11, gold);
+    } else if (kind === "hammer" || kind === "moss" || kind === "anchor") {
+      oval(0, 3, 27, 23, color);
+      oval(0, -2, 23, 10, ink);
+      for (const s of [-1, 1]) {
+        line(s*6, 0, s*15, -4, gold, 4);
+        dot(s*14, 14, 3, white);
+      }
+    } else if (kind === "scout" || kind === "prism") {
+      oval(0, 2, 24, 21, color);
+      oval(4, 1, 18, 16, ink);
+      oval(5, 1, 12, 12, [101, 216, 254]);
+      shard(6, 1, 6, 11, white);
+    } else if (kind === "needle" || kind === "coral" || kind === "lance") {
+      oval(-4, 4, 20, 17, color);
+      face(-5, 3, 7, "sharp");
+      oval(23, 9, 16, 5, ink);
+      shard(36, 9, 10, 6, gold);
+    } else if (kind === "drum" || kind === "quake" || kind === "briar") {
+      oval(0, 3, 27, 18, color);
+      face(0, 1, 11, "sharp");
+      for (const s of [-1, 1]) {
+        oval(16*s, 19, 11, 8, color, -s*0.45);
+      }
+    } else if (kind === "whirl" || kind === "gust" || kind === "blade") {
+      oval(0, -3, 16, 16, ink);
+      for (let i = 0; i < 3; i++) {
+        a = t*4 + i*(2*Math.PI)/3;
+        oval(8*Math.cos(a), -3+8*Math.sin(a), 5, 9, color, a+0.85);
+      }
+      dot(0, -3, 4, gold);
+    } else if (kind === "tide" || kind === "bubble" || kind === "pearl") {
+      oval(0, 7, 25, 17, color);
+      face(1, 4, 9, "happy");
+      oval(1, 23, 27, 6, [65, 188, 183]);
+      for (const s of [-1, 1]) {
+        dot(30*s, -17+6*Math.sin(t*3+s), 4, white);
+      }
+    } else if (kind === "medic" || kind === "velvet" || kind === "frostbell") {
+      oval(0, 2, 19, 19, color);
+      face(0, -1, 8, "happy");
+      for (const s of [-1, 1]) {
+        dot(13*s, 6, 3, [251, 149, 136]);
+      }
+    } else if (kind === "siphon" || kind === "ivy" || kind === "acid") {
+      oval(0, 2, 17, 24, color);
+      face(1, -1, 7, "sharp");
+      for (const s of [-1, 1]) {
+        shard(s*8, 12, 3, 6, white);
+      }
+    } else {
+      oval(0, 1, 22, 18, color);
+      face(0, -1, 9, "sharp");
+      oval(6, 9, 5, 4, ink);
     }
-    drawLine(ctx,x,y+4,x+6,y+4,rgb(ink),2);
   }
 
   function drawPlant(ctx, kind, cx, cy, t = 0, hpRatio = 1, flash = 0, shadow = true, aux = 0) {
@@ -1954,7 +2310,7 @@
     SCREEN_W, SCREEN_H, COLS, ROWS, CELL_W, CELL_H, BOARD_X, BOARD_Y, BOARD_W, BOARD_H, BOARD_RIGHT, BOARD_BOTTOM,
     WATER_ROWS,
     laneCenter, fillRR, vgrad, hgrad, drawPoly, drawLine, drawPolyline, plumpLeaf,
-    drawSun, drawPea, drawFoodIcon, drawShovelIcon, drawMower, drawZombieHead, drawWaterIcon,
+    drawFlight, drawCast, drawSun, drawPea, drawFoodIcon, drawShovelIcon, drawMower, drawZombieHead, drawWaterIcon,
     drawPlant, drawZombie, makeBackground, makePoolBackground, drawPoolWater, makeNightBackground, drawMoonlight, makeMenuBackdrop, getPlantIcon,
   };
 })();
