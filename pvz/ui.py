@@ -868,8 +868,7 @@ def _draw_guide(surf, game, zh):
     panel = pygame.Rect(834, 174, 326, 415)
     pygame.draw.rect(surf, (22, 40, 39), panel, border_radius=14)
     pygame.draw.rect(surf, (94, 145, 120), panel, 2, border_radius=14)
-    icon = assets.plant_icon(key, 76, 78)
-    surf.blit(icon, icon.get_rect(center=(883, 221)))
+    assets.draw_plant(surf, key, 883, 225, game.time, shadow=False, aux=float(key == "mine"), size=0.86)
     name = assets.plant_name(spec)
     assets.draw_text(surf, name, (931, 205), 25 if zh else 19, C.GOLD, anchor="midleft", bold=True)
     stats = f"{spec.cost} 阳光   {spec.cooldown:g}秒冷却" if zh else f"{spec.cost} sun   {spec.cooldown:g}s recharge"
@@ -929,7 +928,7 @@ def draw_picker(surf, game):
         pygame.draw.rect(surf, bg, r, border_radius=10)
         edge = C.GOLD if focused else (81, 171, 78) if chosen else (97, 87, 70)
         pygame.draw.rect(surf, edge, r.inflate(4, 4) if focused else r, 4 if focused else 2, border_radius=10)
-        icon = assets.plant_icon(key, 51, 45)
+        icon = assets.plant_icon(key, 51, 41)
         surf.blit(icon, icon.get_rect(center=(r.centerx, r.y + 23)))
         if locked:
             surf.blit(tinted((r.w - 8, 42), (42, 48, 59), 115), (r.x + 4, r.y + 4))
@@ -940,7 +939,7 @@ def draw_picker(surf, game):
         size = 17 if zh else 13
         while assets.font(size, True).size(name)[0] > 77 and size > 9:
             size -= 1
-        assets.draw_text(surf, name, (r.centerx, r.y + 52), size, ink, bold=True)
+        assets.draw_text(surf, name, (r.centerx, r.y + 54), size, ink, bold=True)
         if locked:
             n = C.UNLOCK_STAGE[key]
             label = f"过第{n}关" if zh else f"Clear {n}"

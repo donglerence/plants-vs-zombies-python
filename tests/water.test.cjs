@@ -2,7 +2,26 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const noop = () => {};
-const ctx = new Proxy({ measureText: () => ({ width: 10 }) }, {
+// A real Canvas rejects non-finite gradient coordinates. Check colors too,
+// since assigning a broken CSS color silently keeps the previous style.
+function checkDrawingArgs(...args) {
+  for (const v of args) {
+    if (typeof v === "number" && !Number.isFinite(v)) throw Error("Invalid canvas coordinate");
+    if (typeof v === "string" && /NaN|undefined|Infinity/.test(v)) throw Error("Invalid color " + v);
+  }
+  return ctx;
+}
+const ctx = new Proxy({
+  measureText: () => ({ width: 10 }),
+  createRadialGradient: checkDrawingArgs, createLinearGradient: checkDrawingArgs,
+  addColorStop: checkDrawingArgs, moveTo: checkDrawingArgs, lineTo: checkDrawingArgs,
+  ellipse: checkDrawingArgs, arc: checkDrawingArgs, drawImage: checkDrawingArgs,
+}, {
+  set(o, key, value) {
+    if (key === "fillStyle" || key === "strokeStyle") checkDrawingArgs(value);
+    o[key] = value;
+    return true;
+  },
   get: (o, key) => o[key] ?? (() => ctx),
 });
 const canvas = () => ({ style: {}, getContext: () => ctx, addEventListener: noop });
@@ -15,6 +34,43 @@ global.requestAnimationFrame = noop;
 require("../docs/art.js");
 require("../docs/game.js");
 const game = window.__pvzGame;
+
+test("all plant poses render with finite coordinates and colors", () => {
+  const keys = new Set();
+  for (const mode of ["pool", "night"]) {
+    game.start(mode);
+    for (const key of game.catalog) keys.add(key);
+  }
+  assert.equal(keys.size, 52);
+  const art = window.PVZArt;
+  for (const key of keys) {
+    art.getPlantIcon(key);
+    for (const t of [0, 0.35, 1.57, 4.6]) {
+      art.drawPlant(ctx, key, 144, 260, t);
+      art.drawPlant(ctx, key, 144, 260, t, 1.5, 0.3, true, 1, 0.8);
+    }
+  }
+});
+
+test("mixed plant poses reuse canvas pages after warming up", () => {
+  const create = document.createElement;
+  let pages = 0;
+  document.createElement = () => { pages++; return canvas(); };
+  try {
+    for (let i = 0; i < 2; i++) {
+      pages = 0;
+      for (let frame = 0; frame < 36; frame++) {
+        for (const key of ["clover", "drum", "hive", "blade", "tide", "bubble",
+          "moonbud", "starfall", "dreambell", "firefly", "stardust", "watchvine"]) {
+          window.PVZArt.drawPlant(ctx, key, 144, 260, frame * Math.PI * 2 / 108);
+        }
+      }
+      assert.ok(pages <= (i ? 0 : 3));
+    }
+  } finally {
+    document.createElement = create;
+  }
+});
 
 function encounter(key, offset) {
   game.start("pool");

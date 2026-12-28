@@ -274,9 +274,9 @@ class Plant:
         if self.boost > 0:
             pulse = 0.5 + 0.5 * math.sin(self.t * 9.0)
             pygame.draw.ellipse(surf, (150, 255, 170), (self.cx - 36, self.cy + 32, 72, 22), 2 + int(pulse * 2))
-        lift = 5 * math.sin(math.pi * self.action / 0.18)
-        assets.draw_plant(surf, self.kind, self.cx, self.cy - lift, self.t, self.hp / self.max_hp,
-                          self.flash, aux=self.aux())
+        kick = math.sin(math.pi * self.action / 0.18)
+        assets.draw_plant(surf, self.kind, self.cx, self.cy, self.t, self.hp / self.max_hp,
+                          self.flash, aux=self.aux(), kick=kick)
         if self.hp < self.max_hp:
             bar = pygame.Rect(self.cx - 20, self.cy + 47, 40, 4)
             pygame.draw.rect(surf, (52, 40, 26), bar, border_radius=2)
@@ -1028,6 +1028,7 @@ class NightPlant(GardenPlant):
 
     def draw(self, surf):
         if self.game.moonlit(self):
+            assets.draw_bloom_light(surf, self)
             pygame.draw.ellipse(surf, (161, 236, 255), (self.cx - 35, self.cy + 28, 70, 15), 2)
         super().draw(surf)
 
@@ -1265,7 +1266,8 @@ class Zombie:
                            self.slow > 0, self.flash, max(0.0, self.hp / self.max_hp),
                            raged=self.raged, pole=self.pole, jump=self.jump_y,
                            smash=self.smash_phase, ducky=self.water and not self.spec.diver,
-                           submerged=self.submerged)
+                           submerged=self.submerged,
+                           pole_base=self.jump_from if self.jumping else None)
         if self.marked:
             pygame.draw.circle(surf, (201, 255, 68), (self.x, self.y - 51), 7, 3)
         if self.rooted:

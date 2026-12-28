@@ -2111,6 +2111,7 @@
 
     _drawPlantEntity(ctx, p) {
       if (this.moonlit(p)) {
+        A.drawBloomLight(ctx, p);
         ctx.strokeStyle = "#a1ecff";
         ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(p.cx, p.cy + 35, 35, 7, 0, 0, Math.PI * 2); ctx.stroke();
@@ -2121,8 +2122,8 @@
         ctx.beginPath(); ctx.ellipse(p.cx, p.cy + 43, 36, 11, 0, 0, Math.PI * 2); ctx.stroke();
       }
       const aux = p.kind === "mine" ? (p.armed ? 1 : p.arm) : (p.kind === "chomper" && p.chew > 0 ? 1 : 0);
-      const lift = 5 * Math.sin(Math.PI * p.action / 0.18);
-      A.drawPlant(ctx, p.kind, p.cx, p.cy - lift, p.t, p.hp / p.maxHp, p.flash, true, aux);
+      const kick = Math.sin(Math.PI * p.action / 0.18);
+      A.drawPlant(ctx, p.kind, p.cx, p.cy, p.t, p.hp / p.maxHp, p.flash, true, aux, kick);
       if (p.spec.sunInt) {
         A.fillRR(ctx,p.cx-21,p.cy+39,42,6,3,"#3c2719");
         const width = 40 * (1 - p.timer / p.cycle);
@@ -2175,7 +2176,7 @@
           const sp = z.spec.smash ? 1 - Math.max(0, z.smashTimer) / z.spec.smashInt : 0;
           const ducky = z.water && !z.spec.diver;
           A.drawZombie(ctx, z.x, z.y, this._visualKind(z), z.t, z.eating, z.slow > 0, z.flash,
-            Math.max(0, z.hp / z.maxHp), z.raged, z.pole, z.jumpY, sp, true, ducky, z.submerged);
+            Math.max(0, z.hp / z.maxHp), z.raged, z.pole, z.jumpY, sp, true, ducky, z.submerged, z.jumping ? z.jumpFrom : null);
           if (z.marked || z.rooted) {
             ctx.lineWidth = 3;
             if (z.marked) {
@@ -2302,7 +2303,7 @@
       ctx.fillRect(x, y, CELL_W, CELL_H);
       ctx.save();
       ctx.globalAlpha = valid ? 0.62 : 0.34;
-      A.drawPlant(ctx, this.selected, x + CELL_W * 0.5, y + CELL_H * 0.5, 0, 1, 0, false, 1);
+      A.drawPlant(ctx, this.selected, x + CELL_W * 0.5, y + CELL_H * 0.5, 0, 1, 0, false, this.selected === "mine" ? 1 : 0);
       ctx.restore();
     }
 
@@ -2479,7 +2480,7 @@
         else if (this.selected === "food") A.drawFoodIcon(ctx, this.mouse.x, this.mouse.y, 17, this.time);
         else if (PLANTS[this.selected] && !inBoard(this.mouse.x, this.mouse.y)) {
           ctx.save(); ctx.globalAlpha = 0.82;
-          A.drawPlant(ctx, this.selected, this.mouse.x, this.mouse.y - 6, 0, 1, 0, false, 1);
+          A.drawPlant(ctx, this.selected, this.mouse.x, this.mouse.y - 6, 0, 1, 0, false, this.selected === "mine" ? 1 : 0);
           ctx.restore();
         }
       }
@@ -2488,7 +2489,11 @@
     _drawGuide(ctx) {
       const key = this.inspectKey, spec = PLANTS[key];
       A.fillRR(ctx,834,174,326,415,14,"#162827","#5e9178",2);
-      ctx.drawImage(A.getPlantIcon(key),842,180,82,82);
+      ctx.save();
+      ctx.translate(883,225);
+      ctx.scale(0.86,0.86);
+      A.drawPlant(ctx, key, 0, 0, this.time, 1, 0, false, key === "mine" ? 1 : 0);
+      ctx.restore();
       drawText(ctx,spec.name,931,205,25,"#ffda62","left",true);
       drawText(ctx,PLANT_ROLES[key],1137,205,16,"#a8e0d4","right",true);
       drawText(ctx,spec.cost + " 阳光   " + spec.cd + "秒冷却",931,238,17,"#e7e8c3","left");
@@ -2556,10 +2561,10 @@
         if (key === this.inspectKey) A.fillRR(ctx,r.x,y,r.w,r.h,10,null,"#ffda62",4);
         ctx.save();
         if (locked) ctx.globalAlpha = 0.48;
-        ctx.drawImage(A.getPlantIcon(key),x-24,y,48,48);
+        ctx.drawImage(A.getPlantIcon(key),x-23,y,46,46);
         ctx.restore();
         if (i < SEED_KEYS.length) drawText(ctx,"1234567890-=B"[i],r.x+11,y+13,12,ink,"center",true);
-        drawText(ctx,spec.name,x,y+52,17,ink,"center",true);
+        drawText(ctx,spec.name,x,y+54,17,ink,"center",true);
         drawText(ctx,locked ? "过第" + unlockStage(key) + "关" : spec.cost + " 阳光",x,y+71,15,ink);
         if (slot >= 0) {
           A.fillRR(ctx,r.x+60,y+1,20,20,10,"#266833");

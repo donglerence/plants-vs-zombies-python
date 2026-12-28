@@ -35,6 +35,44 @@ class PlantArtTestCase(unittest.TestCase):
             for b in keys[i + 1:]:
                 self.assertNotEqual(frames[a], frames[b], f"{a} and {b} look identical")
 
+    def test_attacks_keep_idle_sprites_and_icons_intact(self) -> None:
+        surf = pygame.Surface((144, 144), pygame.SRCALPHA)
+
+        def frame(kind, **options):
+            surf.fill((0, 0, 0, 0))
+            assets.draw_plant(surf, kind, 72, 72, 0.4, **options)
+            return pygame.image.tobytes(surf, "RGBA")
+
+        for kind in ("peashooter", "threepeater", "starfall", "shellroot", "watchvine"):
+            idle = frame(kind)
+            self.assertNotEqual(frame(kind, kick=1), idle, kind)
+            self.assertNotEqual(frame(kind, size=0.86), idle, kind)
+            self.assertEqual(frame(kind), idle, kind)
+        self.assertNotEqual(frame("wallnut", hp_ratio=1.5), frame("wallnut"))
+
+    def test_garden_idle_poses_loop_without_clipping(self) -> None:
+        import math
+        surface = pygame.Surface((144, 144), pygame.SRCALPHA)
+        cell = pygame.Rect(16, 16, 112, 112)
+        for kind in C.GARDEN_COLORS:
+            for t in (0.0, 0.51, 1.24, 1.72):
+                surface.fill((0, 0, 0, 0))
+                assets.draw_plant(surface, kind, 72, 72, t)
+                self.assertTrue(cell.contains(surface.get_bounding_rect()), kind)
+                before = pygame.image.tobytes(surface, "RGBA")
+                surface.fill((0, 0, 0, 0))
+                assets.draw_plant(surface, kind, 72, 72, t + math.tau/3)
+                self.assertEqual(before, pygame.image.tobytes(surface, "RGBA"), kind)
+
+    def test_vault_clears_top_and_keeps_pole_planted(self) -> None:
+        image = pygame.Surface((320, 260), pygame.SRCALPHA)
+        for x, jump in ((210, 0), (150, -52), (100, -14)):
+            image.fill((0, 0, 0, 0))
+            assets.draw_zombie(image, x, 169, "pole", jump=jump, pole_base=210)
+            self.assertGreater(image.get_at((148, 207)).a, 160)
+            if jump == -52:
+                self.assertLess(image.get_bounding_rect().top, 169 + 40 - 130)
+
     def test_cached_sprite_and_bubble_render(self) -> None:
         sprite = assets.plant_sprite("peashooter", 0.5)
         self.assertEqual(sprite.get_size(), (C.CELL_W // 2, C.CELL_H // 2))
